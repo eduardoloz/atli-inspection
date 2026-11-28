@@ -39,6 +39,14 @@ Monitor: `ssh $ATLI_SERVER 'tail -20 /var/tmp/LozanoE_atli_rev/status.txt'`
 Collect: `ssh $ATLI_SERVER 'source /opt/miniconda3/etc/profile.d/conda.sh; conda activate ~/atli/env; python /var/tmp/LozanoE_atli_rev/bin/collect_rev.py'`
 Stop cleanly after the running jobs: `touch /var/tmp/LozanoE_atli_rev/STOP`.
 
+## Operating rules learned the hard way
+
+- **Never overwrite a script in `bin/` in place while jobs run.** bash reads a script as it
+  executes, so an `scp` over `run_yolo.sh` changed the stage-2 code of two running jobs
+  (`DATA2: unbound variable`). Copy to a temporary name and `mv` it over the old file.
+- A failed job stays in `queue*/failed/`. Re-queue it with
+  `mv queue/failed/<job>.sh queue/pending/`; a completed stage 1 is detected and skipped.
+
 ## Server notes (2026-11-28)
 
 - Home moved from `/mnt/sdb/home` to `/home`: console-script shebangs in the conda envs are
