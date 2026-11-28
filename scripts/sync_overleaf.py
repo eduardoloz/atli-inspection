@@ -17,6 +17,7 @@ Overleaf (Google) in the window that opens; the session persists in
 """
 import argparse
 import io
+import re
 import sys
 import time
 import zipfile
@@ -30,8 +31,21 @@ REPO = Path(__file__).resolve().parent.parent
 PAPER = REPO / "paper" / "draft_sections_2_3"
 PROFILE = Path.home() / ".overleaf_sync_profile"
 
-ROOT_FILES = sorted([PAPER / "main.tex", *PAPER.glob("*.bib")])
-FIGURE_FILES = sorted(p for p in (PAPER / "figures").iterdir() if p.is_file())
+# main.tex on Overleaf carries collaborators' tracked changes and comment threads. Uploading a
+# same-named file REPLACES the document and drops them, so `push` never uploads main.tex unless
+# --include-main is given. Local revisions go to after_revisions.tex (2026-11-28).
+REVISION_FILES = [p for p in (PAPER / "after_revisions.tex",) if p.exists()]
+ROOT_FILES = sorted([*REVISION_FILES, *PAPER.glob("*.bib")])
+FIGURE_FILES = sorted(p for p in (PAPER / "figures").iterdir() if p.is_file() and p.suffix != ".tex")
+# The committed main.tex differs from Overleaf's in one header comment that names a reviewer
+# (GIT.md: no advisor names in the repo). Apply the same rewording before comparing or pulling.
+SANITIZE = {"main.tex": [(re.compile(rb'^%  - "Prof\.[^"\n]*" review:', re.M), b"%  - PI-persona review:")]}
+
+
+def sanitized(name, data):
+    for pat, repl in SANITIZE.get(name, []):
+        data = pat.sub(repl, data)
+    return data
 
 
 def launch(pw, headed):
@@ -98,9 +112,14 @@ def upload_batch(page, paths, into_figures=False):
     page.keyboard.press("Escape")
 
 
-def push(page):
-    upload_batch(page, ROOT_FILES)
-    print(f"uploaded {len(ROOT_FILES)} root files")
+def push(page, include_main=False):
+    root = list(ROOT_FILES)
+    if include_main:
+        print("WARNING: uploading main.tex replaces the Overleaf document and DROPS its "
+              "tracked changes and comment threads.")
+        root.append(PAPER / "main.tex")
+    upload_batch(page, root)
+    print(f"uploaded {len(root)} root files: {', '.join(p.name for p in root)}")
     upload_batch(page, FIGURE_FILES, into_figures=True)
     print(f"uploaded {len(FIGURE_FILES)} figures")
     _, rec = find_in_frames(page, lambda f: f.get_by_role("button", name="Recompile", exact=True))
@@ -127,7 +146,7 @@ def pull(page, apply_changes):
         if info.is_dir():
             continue
         local = PAPER / info.filename
-        remote = zf.read(info)
+        remote = sanitized(info.filename, zf.read(info))
         if not local.exists():
             missing_local.append(info.filename)
         elif local.read_bytes() != remote:
@@ -154,6 +173,8 @@ def main():
     ap.add_argument("command", choices=["push", "pull", "status"])
     ap.add_argument("--apply", action="store_true", help="pull: overwrite local files")
     ap.add_argument("--headed", action="store_true", help="show the browser (needed for first login)")
+    ap.add_argument("--include-main", action="store_true",
+                    help="push: also upload main.tex (drops Overleaf tracked changes/comments)")
     args = ap.parse_args()
 
     with sync_playwright() as pw:
@@ -161,7 +182,7 @@ def main():
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         open_editor(page, args.headed)
         if args.command == "push":
-            push(page)
+            push(page, include_main=args.include_main)
         else:
             pull(page, apply_changes=(args.command == "pull" and args.apply))
         ctx.close()

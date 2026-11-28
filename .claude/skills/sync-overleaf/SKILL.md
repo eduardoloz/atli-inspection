@@ -11,6 +11,19 @@ automation. **GitHub is the source of truth** — the normal flow is edit locall
 → build (`latexmk -pdf` with TinyTeX on PATH: `~/Library/TinyTeX/bin/universal-darwin`)
 → commit → push to Overleaf.
 
+## Rule: never re-upload `main.tex`
+
+`main.tex` on Overleaf carries the collaborators' tracked changes and comment threads.
+Uploading a same-named file replaces the document and drops them. Local revisions therefore
+live in **`after_revisions.tex`** (a full standalone copy, added 2026-11-28) plus additive
+files (`refs_rev.bib`, new figures). `push` uploads `after_revisions.tex`, `*.bib` and
+`figures/*` and skips `main.tex` unless `--include-main` is passed. To read the reviewers'
+comment threads (not in the zip), fetch `/project/<id>/threads` and `/project/<id>/ranges`
+from a logged-in page.
+
+To see the revision on Overleaf, open `after_revisions.tex` and press Recompile: Overleaf
+compiles the open file when it contains `\documentclass`.
+
 ## Primary method: the sync script
 
 ```bash
@@ -29,7 +42,19 @@ python3 scripts/sync_overleaf.py pull --apply  # Overleaf → local (collaborato
   `git diff`, commit their changes, then `push`. Never push over unreviewed
   Overleaf edits.
 
-## Fallback: drive the Playwright MCP browser directly
+## Fallback 1: the user's own Chrome (Claude in Chrome)
+
+Worked on 2026-11-28 when both the script profile and the Playwright browser were logged
+out. Navigate a new tab to the project URL, then:
+- **pull**: in the page, `fetch('/project/<id>/download/zip')`, wrap the bytes in a Blob and
+  click an `<a download>`; the zip lands in `~/Downloads`. Unzip into a scratch directory and
+  diff against `paper/draft_sections_2_3` (reword the one header comment that names a
+  reviewer before committing, as `sync_overleaf.py` does).
+- **push**: File tree tab -> select the target folder (root file or `figures`) -> Add ->
+  Upload -> use the file-upload tool on the dialog's first file input. Uploads start
+  immediately; check the file tree, then open `after_revisions.tex` and Recompile.
+
+## Fallback 2: drive the Playwright MCP browser directly
 
 If the script's profile is broken, use the mcp__playwright__ tools (that browser
 is logged in): navigate to the project URL, then use browser_run_code_unsafe to

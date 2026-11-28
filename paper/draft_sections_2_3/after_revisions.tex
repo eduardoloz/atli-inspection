@@ -1,0 +1,1004 @@
+% =====================================================================
+% after_revisions.tex -- revision of main.tex addressing the PI's review of
+% 2026-10-23 (34 meeting notes) and the 41 comment threads on the Overleaf
+% project. Started 2026-11-28 from the Overleaf main.tex of that day.
+% main.tex is NOT modified, so its tracked changes and comments stay intact.
+%
+% What changed, by section:
+%   Intro / Related Work (collaborator text): only mechanical edits --
+%     hard-coded reference numbers -> \cite keys (new references shift the
+%     numbering), class names italic, one benchmark name, section \ref's,
+%     the in-domain-pretraining clause removed.
+%   III  Methods: rewritten Datasets subsection (Problem 1 / Solution 1 /
+%     Problem 2 / Solution 2 / benchmark summary, provenance table, leakage
+%     gate with figure and citations), YOLO-variant table, AABB-vs-OBB
+%     figure and citations, backbone table, objectives for every training
+%     technique, configuration names, where COCO / DOTA / CPLID / EDS are used.
+%   IV   Results: 640 px and 1280 px as separate columns, recall std,
+%     training-time columns, AABB-vs-OBB subsection with the enlarged
+%     two-column figure, convergence figure, corrected backbone results.
+%   V    Discussion (new): external data, CPLID restoration, limitations.
+%   VI   Edge deployment (collaborator text): unchanged except one note.
+%
+% Red text:  \pend{}        = table cell waiting for a run started 2026-11-28
+%            \authornote{}  = question or status note for the authors
+% Both are removed for submission by redefining the two macros.
+%
+% Number sources: results/eval_eduardo_results.json (per-split metrics),
+% train/revision/ (new runs; server /var/tmp/LozanoE_atli_rev),
+% results/model_flops.json, refs_rev.bib + citation_audit.md (new references).
+% Tables: mean +/- population std over the 5 splits, in percent.
+% =====================================================================
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{float}
+\usepackage{placeins}
+
+\newcommand{\map}{mAP@0.5}
+% --- one name per thing (PI notes 1, 10, 26; comments on consistent naming) ---
+\newcommand{\bench}{ATLI-updated benchmark}      % the 974-image benchmark
+\newcommand{\eds}{External Damper Set}           % the 2,175 external damper images
+\newcommand{\cBase}{Baseline-AABB}               % training configurations (Table "configs")
+\newcommand{\cOS}{OS-AABB}
+\newcommand{\cOBB}{OS-OBB}
+\newcommand{\cR}{OSR-OBB}
+\newcommand{\cM}{OSRM-OBB}
+\newcommand{\cFin}{OSRMB-OBB}
+% --- class names: italic, capitalized (PI comments) ---
+\newcommand{\clsBN}{\textit{Birdnest}}
+\newcommand{\clsBI}{\textit{Broken Insulator}}
+\newcommand{\dd}{\textit{Defective Damper}}
+\newcommand{\clsFI}{\textit{Flashover Insulator}}
+\newcommand{\clsND}{\textit{Normal Damper}}
+\newcommand{\clsNI}{\textit{Normal Insulator}}
+\newcommand{\clsSE}{\textit{Self-Exploded Insulator}}
+% --- working-draft markers ---
+\newcommand{\pend}{\textcolor{red}{\textit{run}}}
+\newcommand{\authornote}[1]{\textcolor{red}{[\textit{Note: #1}]}}
+
+\begin{document}
+
+\title{Data-Centric Rare-Defect Detection for Autonomous Transmission-Line Inspection with Lightweight Deep Learning Models\\
+{\footnotesize (Working draft --- revision of 2026-11-28 addressing the review comments; red text marks runs in progress and notes for the authors)}}
+
+\author{
+\IEEEauthorblockN{Author List Pending}
+\IEEEauthorblockA{Department of Electrical and Computer Engineering\\
+University of Nevada, Las Vegas\\
+Las Vegas, NV, USA}
+}
+
+\maketitle
+
+\begin{abstract}
+% Suggested headline claims kept for the GitHub record (all cross-validated):
+% a data-centric training recipe (OBB, 1280 px, 3x defect oversampling,
+% scale/rotation aug, mixup, blur aug) raises YOLO11n 66.8% -> 82.0% mAP@0.5
+% and Defective Damper 50.1% -> 79.8% AP on the decontaminated 974-image
+% benchmark, no external data, no architecture change; ordering holds across
+% v5n/v8n/11n; 2.6M-param model ties 47M DINO-4scale on identical folds; every
+% external-data route fails behind a leakage gate; Jetson Orin Nano 34.8 FPS
+% @640 TensorRT FP16 (73-76%), or 82.0% @1280 at screening-rate 6.5-10.4 FPS.
+[Placeholder. Potentially relevant citations: \cite{tsai2025atli,jocher2023ultralytics,zhang2023dino,vazquez2024wildfire,vazquez2026wildfire,zhang2018mixup}.]
+\end{abstract}
+
+\begin{IEEEkeywords}
+transmission line inspection, defect detection, UAV, transfer learning, class imbalance, YOLO, oriented bounding boxes, edge computing
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introduction}
+ 
+Transmission lines form the backbone of the electric grid, and their inspection is a recurring task that directly affects safety and reliability. Degraded insulators and vibration dampers can lead to flashovers, conductor damage, and outages, and grid disruptions driven by severe weather and climate events impose substantial costs on utilities and their customers. % TODO: I may add a citation for the grid-disruption claim (the old \cite{tao2020insulator} is now the CPLID dataset paper)
+Conventional patrols by vehicle, helicopter, or on foot are slow, expensive, and hazardous, which has motivated the use of unmanned aerial vehicles (UAVs) that capture high-resolution imagery of towers and line hardware. Reviews of vision-based power line inspection document the progression from hand-engineered features to deep learning for component detection and fault diagnosis \cite{fan2026survey,faisal2025powerline}. Automated analysis of this imagery is posed as object detection: locating each component or defect in an image and assigning it a class label. The detector families and public datasets used for this task are reviewed in Section~II.
+ 
+Transmission-line defects pose a specific difficulty regardless of the detector or dataset used. The defects of greatest operational concern are rare and visually small. In the original ATLI dataset \cite{tsai2025atli}, the safety-critical \dd{} class contains 113 instances against 1,460 \clsND{} instances, and class imbalance of this kind is named as a core open challenge in recent surveys \cite{fan2026survey,faisal2025powerline}. A detector can therefore post a respectable overall score while missing precisely the defects that matter most. Much of the recent literature responds with architectural change, including transformer-based detectors \cite{zhang2023padetr,zhang2024hcvit,chen2025plddetr} and purpose-built damper detectors \cite{zhang2024dsanet,bao2021pmayolo,huang2023damper,zhou2026carenet}.
+ 
+Two further practical concerns shape the problem addressed here. The first is deployment on an \emph{edge device}: a compact computing platform that runs inference locally, close to the data source (on board a UAV or at a ground station), instead of streaming imagery to a remote server. Edge platforms operate under tight power, memory, and latency limits. The NVIDIA Jetson Orin Nano used in this work, for instance, is run at a fixed 15\,W profile. UAV inspection therefore favors \emph{lightweight} detectors, meaning models with few parameters and low computational cost, typically nano-scale single-stage networks. Parameter count alone does not guarantee speed, and the on-device measurements in Section~\ref{sec:resolution-edge-deployment} show the gap: Dynamic R-CNN \cite{zhang2020dynamicrcnn} and DINO-4scale \cite{zhang2023dino} run at 3.03 and 1.92 FPS on the Orin Nano, while the YOLO nano models exceed 44 FPS under the same measurement boundary. The second concern is that the evaluation itself is vulnerable. A perceptual-hash and filename audit of the benchmark revealed that three public datasets partially duplicate into the ATLI pool, so external training data can silently overlap the evaluation split. Dataset overlap of this kind inflates reported accuracy and is rarely detected without an explicit check.
+ 
+Our group has previously shown, in UAV wildfire flame and smoke detection, that transfer learning from a curated source sharing the target's label semantics, combined with lightweight models, yields accurate detectors suitable for edge deployment \cite{vazquez2024wildfire,vazquez2026wildfire}. This paper mirrors that methodology for transmission-line inspection, but it asks a different question from architectural search: how far can a stock, lightweight single-stage YOLO detector be pushed by data-centric training choices alone, without new labels, external data, or architectural modification?
+ 
+To answer this question, we assemble a training recipe from established techniques, namely 1280 px input resolution, 3$\times$ oversampling of defect-containing training images, scale augmentation, oriented bounding boxes (OBB), rotation augmentation, mixup \cite{zhang2018mixup}, and blur augmentation. The recipe is evaluated on the 974-image \bench{} using five group-aware cross-validation splits, so that near-duplicate views of the same scene never span training and test splits. On YOLO11n, the recipe raises mAP@0.5 from 66.8\% to 82.0\% and \dd{} AP from 50.1\% to 79.8\%, with \dd{} recall rising from 44.6\% to 72.0\%. The techniques do not combine additively. Rotation augmentation helps only in OBB mode, and the strongest rotation setting emerges only when blur and mixup are active, so the final recipe is an interaction effect rather than a sum of independent gains. To our knowledge, this is among the first studies to isolate the individual contributions of such augmentations under cross-validation in this application domain.
+ 
+The paper also reports several negative results that bear on common practice. Harvesting external damper data, whether by direct mixing, scale-matched curation, or pretraining followed by fine-tuning, failed to improve the rare class at any tested dose. Controlled experiments indicate that the external labels are learnable and that the failure stems from a mismatch in what counts as ``defective'' and in capture distribution. Lighter backbone grafts reduced accuracy without yielding a corresponding speed gain on the edge device. Finally, we measure end-to-end throughput on a Jetson Orin Nano at a fixed 15\,W power profile. The model reaches 34.8 FPS at 640 px with TensorRT FP16 at 73--76\% mAP@0.5, and the 1280 px model achieves 82.0\% mAP@0.5 at approximately 10 FPS in PyTorch, which satisfies a screening-rate requirement for still-image inspection. \authornote{these throughput values come from the earlier TensorRT measurements, which Section~\ref{sec:resolution-edge-deployment} no longer reports. Align this sentence with Table~\ref{tab:edge-results}.}
+ 
+The remainder of this paper is organized as follows. Section~\ref{sec:related} reviews related work on object detectors, lightweight and edge-deployed models, public datasets and evaluation practice, damper defect detection, and transfer learning for transmission-line inspection. Section~\ref{sec:methods} describes the benchmark construction and leakage controls, the model and training configurations, and the evaluation protocol. Section~\ref{sec:results} presents the incremental configuration results, the per-class analysis, and the comparisons with other YOLO versions, state-of-the-art detectors, and lightweight backbones. Section~\ref{sec:discussion} discusses external training data and the limitations of the study. Section~\ref{sec:resolution-edge-deployment} reports edge deployment measurements. Section~\ref{sec:conclusion} concludes the paper and outlines directions for future work.
+
+
+
+% =====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Object Detectors for Transmission-Line Inspection}
+Automated analysis of UAV inspection imagery is commonly posed as object detection, and deep detectors are commonly classified by how they produce predictions. \emph{Two-stage detectors} first generate class-agnostic region proposals and then classify and refine each proposal in a second stage. The R-CNN family, including Dynamic R-CNN \cite{zhang2020dynamicrcnn}, is the representative example and has been applied to damper slippage diagnosis \cite{liu2021slippage}. The per-proposal refinement favors localization accuracy, but it makes these models computationally heavy. \emph{Single-stage detectors} omit the proposal step and predict class probabilities and bounding boxes directly from dense feature maps in a single forward pass. The YOLO family \cite{jocher2023ultralytics} and RTMDet \cite{lyu2022rtmdet} are representative, and many recent transmission-line detectors are YOLO derivatives \cite{bao2021pmayolo,bao2022bcyolo,hu2026poldyolo,wang2026mleyolo}. Their single-pass design gives a favorable speed--accuracy trade-off, which is why they dominate real-time deployment. A third family, \emph{transformer-based detectors}, formulates detection as set prediction with attention, as in DETR \cite{carion2020detr} and DINO \cite{zhang2023dino}, and has been adapted to line inspection \cite{zhang2023padetr,zhang2024hcvit,chen2025plddetr}. These models report strong accuracy but carry substantial computation and memory costs, and hybrid designs that pair a detector with a transformer or a separate classifier have also appeared \cite{farooq2026teyolov8,souza2023hybridyolo}.
+
+\subsection{Lightweight Detectors and Edge Deployment}
+Because inspection models are ultimately deployed on board UAVs or on nearby edge hardware, a large body of work modifies single-stage detectors to reduce their size. Examples include IN-YOLO for real-time insulator detection \cite{sadykova2020inyolo}, an improved lightweight YOLOv4 for insulator defects \cite{qiu2022lightweightyolov4}, SL-YOLOv8 for broken conductor strands \cite{zhang2024slyolov8}, and lightweight insulator-defect models for drone imagery \cite{lu2024iddyolo,chai2025fpfsyolo}. Such designs often replace standard convolutions with efficient operators, including GhostNet modules \cite{han2020ghostnet}, depthwise-separable convolutions \cite{howard2017mobilenets}, and FasterNet partial convolutions \cite{chen2023fasternet}; FPFS-YOLO, for instance, integrates FasterNet with an attention mechanism \cite{chai2025fpfsyolo}. Recent nano-scale YOLO11 variants report high accuracy on insulator-focused data: POLD-YOLO reaches 92.4\% mAP@0.5 with 1.55M parameters on a 1,249-image, five-class set that includes vibration dampers \cite{hu2026poldyolo}, and MLE-YOLOv11n reports 92.1\% on CPLID and 95.3\% on IDID \cite{wang2026mleyolo}. Efficiency in this literature is often expressed through parameter counts and FLOPs rather than on-device measurement. As Section~\ref{sec:resolution-edge-deployment} shows, these proxies are poor predictors of deployed throughput, which is why our group's wildfire studies evaluated lightweight detectors directly on edge computing hardware \cite{vazquez2025wildfire,vazquez2026wildfire}, an approach this paper follows.
+
+\subsection{Public Datasets and Evaluation Practice}
+Detector performance also depends on the data it is trained and evaluated on. Public datasets for this domain fall into two groups. \emph{Comprehensive datasets} annotate several component classes, object scales, and in some cases defect states across varied scenes. Examples include TTPLA for towers and power lines \cite{abdelfattah2020ttpla}, STN PLAD for multi-size line assets \cite{vieiraesilva2021stnplad}, PTL-AI Furnas for fault detection \cite{oliveira2022furnas}, and the Aerial Transmission Line Inspection (ATLI) dataset \cite{tsai2025atli}, which labels seven categories at the level of specific defective spots. \emph{Single-purpose datasets} target one component or defect type, such as insulators in CPLID \cite{tao2020insulator} and RSIn-Dataset \cite{shuang2023rsin}, or dampers in the custom collections behind \cite{zhang2024dsanet,bao2021pmayolo,bao2022bcyolo,huang2023damper,wangbo2025damper,yolov11tasks2025damper}. Single-purpose collections are easier to build and tune against, but results on them are difficult to compare across studies, and several recent architectures report gains only on such sets.
+
+How these datasets are used for evaluation introduces further risks. Public inspection collections draw on overlapping image sources, so a dataset added for training can share photographs with another dataset's test split, and CPLID supplements its defective-insulator class with synthetically composited images \cite{tao2020insulator}. Results are also commonly reported on a single fixed train/test split, which on datasets of a few hundred to a few thousand images is a noisy estimate, particularly for rare classes. Benchmarks such as InsPLAD \cite{vieiraesilva2023insplad} have begun to standardize evaluation for power-line asset inspection, but cross-dataset duplication is seldom audited explicitly. Section~\ref{sec:methods} describes the leakage gate and group-aware cross-validation used in this work to address both issues.
+
+\subsection{Damper Defects and Class Imbalance}
+Vibration-damper defects have received dedicated attention. PMA-YOLO \cite{bao2021pmayolo} and BC-YOLO \cite{bao2022bcyolo} detect abnormal dampers and other defective components in UAV remote-sensing images, Huang et al.\ \cite{huang2023damper} target structural damper defects, DSA-Net \cite{zhang2024dsanet} adds attention guidance for real-time damper defect detection, and CARE-Net \cite{zhou2026carenet} recognizes normal, rusted, and dilapidated dampers with 2.44M parameters. These detectors are largely developed and evaluated on custom single-purpose datasets, and in multi-class studies damper defects remain among the hardest classes \cite{zhang2024dsanet,su2024cessd}. Recent surveys identify small objects and sample imbalance as core open challenges of the field \cite{faisal2025powerline,fan2026survey}. General-purpose remedies include loss re-weighting such as focal loss \cite{lin2017focal}, slicing-aided inference for small objects \cite{akyon2022sahi}, and auxiliary high-resolution detection heads \cite{laf2026yolo}. Other work targets the data itself: single-domain generalization addresses the accuracy loss of damper-defect detectors on unseen domains \cite{yang2025oneforall}, diffusion-based augmentation synthesizes additional defect samples \cite{stefenon2026diffusion}, and zero-shot learning has been applied to small hardware defects \cite{gao2025zeroshot}.
+
+\subsection{Transfer Learning and Data-Centric Training}
+Transfer learning from large generic datasets such as COCO \cite{lin2014coco} is the standard starting point for inspection models. It has been used to distinguish intact from broken insulators \cite{shakiba2022insulator} and to improve insulator defect detection \cite{pradeep2025insulator}, and the original ATLI study combined COCO initialization with two-stage fine-tuning of lightweight YOLO models \cite{tsai2025atli}. In UAV wildfire flame and smoke detection, our group found that a curated source dataset sharing the target's label semantics transfers better than COCO alone \cite{vazquez2024wildfire,vazquez2026wildfire}. Data-centric techniques that require no architectural change, such as mixup \cite{zhang2018mixup}, photometric and blur augmentation available in libraries such as Albumentations \cite{buslaev2020albumentations}, and oriented bounding boxes, popularized for aerial imagery by DOTA \cite{xia2018dota}, are widely available. In inspection work, however, they typically appear inside larger augmentation stacks (e.g., mixup in \cite{farooq2026teyolov8}) without their individual contributions being isolated, and oriented bounding boxes remain rare in this application domain.
+
+In summary, prior work on transmission-line defect detection has concentrated on architectural modification, has largely been evaluated on single-purpose datasets with single fixed splits, and has often characterized speed through complexity proxies. This paper takes the complementary route: it holds a stock lightweight architecture fixed, isolates the contribution of data-centric training choices under group-aware cross-validation on a multi-class benchmark screened for duplicates, and measures throughput directly on an edge device.
+
+
+% =====================================================================
+\section{Materials and Methods}
+\label{sec:methods}
+
+\subsection{Datasets Utilized}
+\label{sec:datasets}
+The target dataset of this work is built from the Aerial Transmission Line Inspection (ATLI) dataset introduced in \cite{tsai2025atli}. ATLI contains UAV and internet-sourced RGB images across seven categories: \clsBN{}, \clsBI{}, \dd{}, \clsFI{}, \clsND{}, \clsNI{}, and \clsSE{}. Unlike most public inspection datasets, annotations are made for specific defective \emph{spots} rather than whole components. The copy of ATLI used in this work holds 1{,}046 images in its original 70/15/15 split (732 training, 157 validation, and 157 test images). \authornote{\cite{tsai2025atli} states a total of 732 images. The archived split holds 732/157/157 images, and its per-class instance counts match Table~I of \cite{tsai2025atli}. Please confirm which number to report.} Two problems with this dataset motivate the benchmark used in this paper. Each problem is stated below and is followed by its solution.
+
+\subsubsection{Problem 1: Class Imbalance}
+ATLI is heavily imbalanced, which recent surveys name as a core open challenge of the field \cite{faisal2025powerline,fan2026survey}. The rare, safety-critical \dd{} class has 113 instances against 1{,}460 \clsND{} instances, a ratio of about 1:13. A test split therefore contains very few rare-class samples. After the duplicate removal described under Solution~2, the original test split holds 12 \dd{} instances, so a single missed detection changes the measured recall of this class by 8 points.
+
+\subsubsection{Solution 1: Additional Defect-Focused Images}
+\label{sec:added}
+The objective is to enlarge the rare defect classes, and their test samples in particular, with real images. A total of 178 defect-focused images are added to ATLI. They were selected by the authors from a collection of UAV transmission-line inspection photographs gathered from public sources (Table~\ref{tab:provenance}). \authornote{all 178 images come from one component of that collection, about 10{,}000 photographs with file names ``Transmission (N).jpg''. Its original source is not recorded in the project files and should be named and cited here.} The selection prioritized images that contain defective dampers or defective insulators, with an emphasis on zoomed-out views, in contrast to the close-range framing of datasets such as CPLID \cite{tao2020insulator}. The selected images were re-annotated in Roboflow with the ATLI defect-spot taxonomy. An initial selection of 300 images was reduced to 178 by the duplicate removal of Solution~2. With the added images, the \dd{} class grows from 110 to 193 instances, and its test sample grows from 12 instances to about 29 per split. The imbalance that remains in the training data is addressed by the training techniques of Section~\ref{sec:learning}.
+
+\subsubsection{Problem 2: Overlap With Public Datasets}
+Public transmission-line datasets are not independent of one another. They are assembled from overlapping web and field sources, and ATLI itself was partly collected from other datasets and from the internet \cite{tsai2025atli}. A perceptual-hash and filename audit shows that three public datasets partially duplicate into ATLI: 249 CPLID images \cite{tao2020insulator}, 149 images of a 300-image public sample of DVDI \cite{bao2022bcyolo}, and 32 PTL-AI Furnas evaluation images \cite{oliveira2022furnas}. If any of these datasets were added as training data, copies of evaluation images would enter the training split, and the model would be scored partly on images it has already seen. On a benchmark of this size the effect is not marginal, because a few leaked images can change the AP of a rare class by several points. In addition, the defective-insulator images of CPLID are synthetically composited \cite{tao2020insulator}, so CPLID images in an evaluation split do not reflect field conditions.
+
+\subsubsection{Solution 2: Leakage Gate}
+\label{sec:leakage}
+\textit{Definition and objective.} The \emph{leakage gate} is a duplicate filter that every image must pass before it is added to the data used in this paper. Its objective is to guarantee that no image of a validation or test split, and no re-encoded copy of one, is seen during training. Duplicate overlap between training and test data is a documented source of inflated accuracy on standard benchmarks. Barz and Denzler found that 3.3\% of the CIFAR-10 test images and 10\% of the CIFAR-100 test images have near-duplicates in the training set \cite{barz2020traintest}. Babu \textit{et al.} measured train--test leakage in automotive image datasets with perceptual hashing and deep feature embeddings \cite{babu2026leakage}. Lee \textit{et al.} reported that train--test overlap affects more than 4\% of the validation set of standard language-modeling datasets \cite{lee2022dedup}. Kapoor and Narayanan list such overlap among the leakage types behind irreproducible results in 17 research fields \cite{kapoor2023leakage}.
+
+\textit{Method.} Fig.~\ref{fig:gate} shows the gate. Every image is reduced to a 64-bit perceptual hash (pHash \cite{zauner2010phash}, computed with the ImageHash library \cite{buchner2013imagehash}). The image is converted to grayscale and resized to $32{\times}32$ pixels, a two-dimensional discrete cosine transform is applied, and the $8{\times}8$ block of lowest frequencies is thresholded at its median, which gives 64 bits. The hash depends only on the coarse luminance structure of the image. It is therefore stable under re-encoding, resizing, and light cropping, which is how duplicates travel between datasets. A candidate image is compared with every benchmark image by the Hamming distance between hashes, and it is rejected when the smallest distance is at most 8 of the 64 bits. Every flagged pair was checked visually. A filename check catches renamed copies. Accepted images are added to training splits only. Validation and test splits are never modified.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_leakage_gate.pdf}
+\caption{The leakage gate. Candidate and benchmark images are reduced to 64-bit perceptual hashes (pHash \cite{zauner2010phash}). A candidate is rejected when its smallest Hamming distance to any benchmark image is at most 8 bits. Accepted images enter training splits only.}
+\label{fig:gate}
+\end{figure}
+
+\textit{Application.} The gate is applied to every image set of this paper. First, it produced the audit of Problem~2. The 249 CPLID duplicates were then removed from ATLI. All 249 match a CPLID image within 4 bits, 224 of them with identical hashes, and no further match appears up to 8 bits. The DVDI and PTL-AI Furnas duplicates are real photographs and remain in the benchmark, and neither dataset is used for training in this paper. Second, the gate reduced the 300 selected images of Solution~1 to 178 and confirmed that none of them matches an ATLI image. Third, it screened the external damper images described in Section~\ref{sec:benchmark}.
+
+\textit{Limitation and group-aware splitting.} Dataset overlap also takes a second form that the hash does not catch: the same scene photographed from a different viewpoint or zoom level. Such images lie above the threshold, yet they would still carry scene-level information from one split to another. They are handled when the data are split. The added images contain 21 clusters of related views, found by hash clustering and confirmed visually, and each cluster is kept within a single split, as recommended for data with grouped structure \cite{roberts2017blockcv}. A check of the final splits at the gate threshold finds that at most three of about 145 test images per split have a match in the corresponding training split (1, 0, 3, 2, and 0 images in the five splits).
+
+\subsubsection{The ATLI-Updated Benchmark}
+\label{sec:benchmark}
+Table~\ref{tab:provenance} lists every image source of this paper and how it is used. The benchmark, called the \emph{\bench{}} in the rest of this paper, contains 974 images: the 796 ATLI images that remain after duplicate removal and the 178 added images. All images are $640\times 640$ or $512\times 512$ pixels. Table~\ref{tab:instances} lists the per-class instance counts.
+
+\begin{table}[t]
+\caption{Image sources of this paper and their use. The rows that form the \bench{} are in bold.}
+\label{tab:provenance}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}p{0.37\columnwidth}rp{0.42\columnwidth}@{}}
+\toprule
+Source & Images & Use \\
+\midrule
+ATLI \cite{tsai2025atli} & 1{,}046 & Starting point \\
+\quad CPLID duplicates \cite{tao2020insulator} & $-249$ & Removed from the benchmark. Used for training in one experiment only (Section~\ref{sec:external}) \\
+\quad Removed in curation & $-1$ & Not used \\
+\textbf{ATLI after removal} & \textbf{796} & Benchmark \\
+\textbf{Added defect-focused images} (Section~\ref{sec:added}) & \textbf{178} & Benchmark \\
+\textbf{\bench{}} & \textbf{974} & Training, validation, and test splits of all experiments \\
+\midrule
+External Damper Set \cite{wangbo2025damper,yolov11tasks2025damper} & 2{,}175 & Training splits of the external-data experiment only (Section~\ref{sec:external}) \\
+COCO \cite{lin2014coco} & --- & Pretrained AABB checkpoints only \\
+DOTA-v1 \cite{xia2018dota} & --- & Pretrained OBB checkpoints only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Instance counts of the \bench{}. Train, validation, and test columns are means over the five splits. OS = the $3\times$ defect-class oversampling of Section~\ref{sec:learning}.}
+\label{tab:instances}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Class & Total & Train & Train (OS) & Val. & Test \\
+\midrule
+\clsBN{} & 234 & 163 & 173 & 35 & 36 \\
+\clsBI{} & 290 & 206 & 618 & 40 & 44 \\
+\dd{} & 193 & 134 & 401 & 30 & 29 \\
+\clsFI{} & 433 & 303 & 910 & 65 & 65 \\
+\clsND{} & 1714 & 1208 & 2321 & 248 & 258 \\
+\clsNI{} & 1457 & 1037 & 2171 & 211 & 209 \\
+\clsSE{} & 304 & 207 & 622 & 47 & 50 \\
+\midrule
+Images & 974 & 683 & 1647 & 146 & 145 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The benchmark is evaluated with five repeated random splits, a procedure known as Monte Carlo cross-validation \cite{picard1984crossvalidation,arlot2010survey}. Each split divides the 974 images into training, validation, and test sets with a 70/15/15 ratio. The division is stratified over the seven classes \cite{sechidis2011stratification}, and each cluster of related views is kept within one set. The five splits are drawn independently with different random seeds. Their test sets therefore overlap, and together they cover 549 of the 974 images. Within a split, the three sets are disjoint. Oversampling and augmentation (Section~\ref{sec:learning}) are applied to training sets only.
+
+A second image set is used in one experiment only. The \emph{\eds{}} (EDS) contains 2{,}175 images, of which 1{,}430 contain defective dampers. It is assembled from two public Roboflow Universe datasets \cite{wangbo2025damper,yolov11tasks2025damper}. The leakage gate rejected four of their images, and none of the remaining 2{,}175 images matches a benchmark image. EDS images are added to training sets in the external-data experiment of Section~\ref{sec:external} and are never part of the benchmark.
+
+\subsection{Experiment Setup}
+Table~\ref{tab:platforms} describes the GPU server used for all training and the edge computing device used for the deployment evaluation. The state-of-the-art detectors used for comparison are trained with MMDetection 3.3.0 \cite{chen2019mmdetection} on the same server.
+
+\begin{table}[t]
+\caption{Experimental platform configurations.}
+\label{tab:platforms}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & GPU Server & Edge Device \\
+\midrule
+Hardware & Quadro RTX 6000 24\,GB $\times$ 8 & Jetson Orin Nano (15\,W) \\
+CPU & Intel Xeon Gold 5218 & Arm Cortex-A78AE \\
+Environment & Python 3.10 & Python 3.12, JetPack 7.2 \\
+Framework & PyTorch 2.6, Ultralytics 8.4 \cite{jocher2023ultralytics} & PyTorch 2.13 \\
+Computing & CUDA 11.8 & CUDA 13.2, TensorRT 11.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model Selection}
+\label{sec:models}
+\subsubsection{Lightweight YOLO Models}
+Lightweight YOLO architectures have repeatedly been shown to provide a strong speed--accuracy trade-off for transmission-line inspection \cite{tsai2025atli,faisal2025powerline}. Table~\ref{tab:yolovariants} lists the smallest (nano or tiny) model of each YOLO version available in the Ultralytics framework \cite{jocher2023ultralytics}. YOLOv5n, YOLOv8n, and YOLO11n are selected for two reasons. First, they are the three models of the original ATLI study \cite{tsai2025atli}, so the results of this paper are directly comparable with it. Second, the oriented-box training studied in this paper requires an oriented-box model definition, which Ultralytics provides with a pretrained checkpoint for YOLOv8n and YOLO11n but not for YOLOv6n, YOLOv9t, or YOLOv10n. YOLO12n and YOLO26n are not evaluated and are left for future work. With the 7 classes of the benchmark, the AABB models have 2.51M (YOLOv5n), 3.01M (YOLOv8n), and 2.59M (YOLO11n) parameters, and the OBB head adds 0.07M.
+
+\begin{table}[t]
+\caption{Smallest model of each YOLO version in the Ultralytics framework (official values, 80 COCO classes, 640\,px input). OBB = oriented-box model definition and pretrained checkpoint provided. The selected models are in bold.}
+\label{tab:yolovariants}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & Params (M) & GFLOPs & COCO mAP & OBB \\
+\midrule
+\textbf{YOLOv5n} \cite{jocher2020yolov5} & 2.6 & 7.7 & 34.3 & no \\
+YOLOv6n \cite{li2023yolov6v3} & 4.7 & 11.4 & 37.5 & no \\
+\textbf{YOLOv8n} \cite{jocher2023ultralytics} & 3.2 & 8.7 & 37.3 & yes \\
+YOLOv9t \cite{wang2024yolov9} & 2.0 & 7.7 & 38.3 & no \\
+YOLOv10n \cite{wang2024yolov10} & 2.3 & 6.7 & 38.5 & no \\
+\textbf{YOLO11n} \cite{jocher2024yolo11} & 2.6 & 6.5 & 39.5 & yes \\
+YOLO12n \cite{tian2025yolov12} & 2.6 & 7.5 & 40.6 & definition only \\
+YOLO26n \cite{jocher2026yolo26} & 2.4 & 5.5 & 40.9 & yes \\
+\bottomrule
+\multicolumn{5}{@{}l}{COCO mAP = mAP@0.5:0.95 on COCO val. YOLOv5n is the anchor-free}\\
+\multicolumn{5}{@{}l}{Ultralytics variant (YOLOv5nu).}
+\end{tabular}
+\end{table}
+
+\subsubsection{Box Types}
+Each model is trained with two box types (Fig.~\ref{fig:boxtype}). An axis-aligned bounding box (AABB) is the standard output of an object detector: a rectangle whose sides are parallel to the image axes. An oriented bounding box (OBB) is a rectangle with an additional rotation angle, which the network regresses together with the box. Oriented boxes were introduced for objects of arbitrary orientation in aerial imagery \cite{xia2018dota,ding2019roitransformer,xie2021orientedrcnn} and have been applied to tilted insulators in aerial images \cite{zhao2022tiltinginsulator,qu2024orientedinsulator}. An elongated component seen at an angle, such as an insulator string, fills only a small part of its AABB, whereas an OBB encloses it tightly. OBB labels are generated from the polygon annotations of the benchmark by fitting the minimum-area rectangle. Polygon annotations exist for about 10\% of the instances (487 instances of \clsND{}, \clsNI{}, and \dd{}). All other instances are annotated with rectangles and keep an angle of zero as OBB labels.
+
+\begin{figure}[t]
+\centering
+\subfloat[AABB labels]{\includegraphics[width=0.49\columnwidth]{figures/fig_boxtype_aabb.jpg}}\hfill
+\subfloat[OBB labels]{\includegraphics[width=0.49\columnwidth]{figures/fig_boxtype_obb.jpg}}
+\caption{The same training image with (a) axis-aligned and (b) oriented bounding-box labels. The two insulator strings fill a small part of their axis-aligned boxes and are enclosed tightly by the oriented boxes.}
+\label{fig:boxtype}
+\end{figure}
+
+For YOLOv8n and YOLO11n, the OBB models are the ones provided by Ultralytics. Ultralytics provides no OBB model for YOLOv5n. The YOLOv5n OBB model is therefore built by attaching the same Ultralytics OBB head to the YOLOv5n backbone and neck.
+
+\subsubsection{State-of-the-Art Detectors}
+% TODO(citation): the Ghost ~8-mAP / 4x-CPU-speedup result and the graft-methodology credit cite vazquez2026wildfire, but that result is in the Vazquez thesis ("(c) 2025 IEEE" tables), not the published Sensors paper -- confirm the correct IEEE target (citation_audit.md, issue 1).
+To test whether accuracy gains require heavier architectures, three state-of-the-art (SOTA) detectors spanning the main design families are selected from MMDetection \cite{chen2019mmdetection}: DINO-4scale \cite{zhang2023dino} (transformer, ResNet-50, 47M parameters), RTMDet-Tiny \cite{lyu2022rtmdet} (one-stage, 4.8M), and Dynamic R-CNN \cite{zhang2020dynamicrcnn} (two-stage, ResNet-50-FPN, 41M). All three are COCO-pretrained and are trained with their default MMDetection configurations and default input resolutions (${\sim}1333{\times}800$ for DINO and Dynamic R-CNN, and $640{\times}640$ for RTMDet) for 36, 150, and 75 epochs, respectively.
+
+\subsubsection{Lightweight Backbone Replacements}
+In the opposite direction, three lightweight backbone replacements are applied to YOLOv8n and YOLO11n to test whether the models can be made \emph{smaller} without accuracy loss: GhostNet modules \cite{han2020ghostnet}, depthwise-separable convolutions (DWS) \cite{howard2017mobilenets}, and FasterNet partial convolutions \cite{chen2023fasternet}, mirroring the optimization methodology of \cite{vazquez2026wildfire}. In each case only the backbone is replaced, and the neck and head are unchanged. A P2 variant of YOLO11n, which adds a detection head on the high-resolution stride-4 feature map to improve small-object detection, is also evaluated. Table~\ref{tab:backbones} lists the parameter counts and floating-point operations of all variants.
+
+\begin{table}[t]
+\caption{Lightweight backbone replacements: parameters and floating-point operations of the OBB models (7 classes, 640\,px input).}
+\label{tab:backbones}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llcc}
+\toprule
+Model & Backbone & Params (M) & GFLOPs \\
+\midrule
+YOLO11n & Original & 2.66 & 6.7 \\
+ & GhostNet modules & 2.18 & 5.8 \\
+ & DWS convolutions & 2.18 & 5.3 \\
+ & FasterNet partial conv. & 2.47 & 7.0 \\
+ & Original + P2 head & 2.71 & 10.7 \\
+\midrule
+YOLOv8n & Original & 3.08 & 8.5 \\
+ & GhostNet modules & 2.52 & 7.1 \\
+ & DWS convolutions & 2.84 & 8.1 \\
+ & FasterNet partial conv. & 2.79 & 7.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Learning Methods}
+\label{sec:learning}
+\subsubsection{Two-Stage Transfer Learning}
+All YOLO models are trained with a two-stage transfer-learning procedure derived from \cite{tsai2025atli}. The model is initialized from a published pretrained checkpoint, trained on the training set for 150 epochs (stage one), and then fine-tuned for 100 additional epochs with all layers unfrozen at a much lower learning rate (stage two). Table~\ref{tab:hyper} lists the hyperparameter settings. All hyperparameters not explicitly mentioned are left at the Ultralytics defaults, so the default augmentation pipeline (mosaic, HSV jitter, flips) is active in every run, including the baseline.
+
+The pretrained checkpoint depends on the box type. AABB models are initialized from the checkpoints pretrained on Microsoft COCO \cite{lin2014coco}, following \cite{vazquez2024wildfire,tsai2025atli}. OBB models are initialized from the Ultralytics OBB checkpoints, which are pretrained on the aerial dataset DOTA-v1 \cite{xia2018dota}, because COCO has no oriented labels. For YOLOv5n, which has no published OBB checkpoint, the OBB model is initialized from the COCO checkpoint, and its angle branch is trained from random initialization. COCO and DOTA-v1 enter this work only through these checkpoints: no COCO or DOTA image is used in any training run.
+
+\begin{table}[t]
+\caption{Training hyperparameter settings.}
+\label{tab:hyper}
+\centering
+\footnotesize
+\begin{tabular}{ll}
+\toprule
+Hyperparameter & Value \\
+\midrule
+Optimizer & SGD \\
+Stage-one epochs / initial LR & 150 / 0.01 \\
+Stage-two epochs / initial LR & 100 / 0.00334 \\
+Stage-two final LR fraction & 0.1535 (one-cycle) \\
+Batch size & 16 \\
+Input image size & 640 (standard) or 1280 \\
+Layers frozen & 0 \\
+Pretrained weights & COCO (AABB), DOTA-v1 (OBB) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Training Techniques}
+To address Problem~1 on the training side, the following techniques are applied to the training set of the \bench{}. Each technique is listed with its objective.
+\begin{enumerate}
+\item \textbf{Defect-class oversampling (O).} Objective: to raise the share of the rare defect classes seen in training. Every training image that contains any of the four defect classes appears three times in the training set. The augmentations are drawn at random every time an image is loaded, so the three copies are seen as three different views.
+\item \textbf{Scale augmentation (S).} Objective: to expose the model to small views of every object. Every training image is resized by a random factor between 0.1 and 1.9, instead of the default range of 0.5 to 1.5.
+\item \textbf{OBB labels.} Objective: to fit elongated components tightly and to keep the labels consistent when an image is rotated. The model is trained with OBB instead of AABB labels (Fig.~\ref{fig:boxtype}).
+\item \textbf{Rotation augmentation (R).} Objective: to cover the range of component orientations seen from a UAV. Every training image is rotated by a random angle within $\pm15^\circ$. Ranges up to $\pm45^\circ$ are compared.
+\item \textbf{Mixup (M)} \cite{zhang2018mixup}. Objective: to regularize the model against the small size of the dataset. With a probability of 0.15, a training image is blended with a second training image and their labels are combined. Probabilities of 0.10 to 0.25 are compared.
+\item \textbf{Blur augmentation (B).} Objective: to simulate the motion blur of a UAV camera. Motion blur and Gaussian blur are applied with probabilities of 0.3 and 0.2 through the Albumentations library \cite{buslaev2020albumentations}. In the configuration that includes blur, the rotation range is $\pm30^\circ$.
+\item \textbf{High-resolution training} (1280\,px). Objective: to enlarge the pixel footprint of small defects. Because a larger input lowers the inference speed, the input resolution is treated as a separate factor: every configuration is trained and tested at the standard 640\,px and at 1280\,px.
+\end{enumerate}
+
+These techniques define the six configurations of Table~\ref{tab:configs}, which are used under the same names throughout the paper. Each configuration adds one technique to the previous one. Where needed, the input resolution is appended to the name, as in OS-AABB-1280.
+
+\begin{table}[t]
+\caption{Training configurations. O = defect oversampling, S = scale augmentation, R = rotation augmentation, M = mixup, B = blur augmentation.}
+\label{tab:configs}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccccc}
+\toprule
+Configuration & Box & O & S & R & M & B \\
+\midrule
+\cBase{} & AABB & --- & --- & --- & --- & --- \\
+\cOS{} & AABB & $3\times$ & 0.9 & --- & --- & --- \\
+\cOBB{} & OBB & $3\times$ & 0.9 & --- & --- & --- \\
+\cR{} & OBB & $3\times$ & 0.9 & $\pm15^\circ$ & --- & --- \\
+\cM{} & OBB & $3\times$ & 0.9 & $\pm15^\circ$ & 0.15 & --- \\
+\cFin{} (final) & OBB & $3\times$ & 0.9 & $\pm30^\circ$ & 0.15 & yes \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Images Added to Training Sets}
+Oversampled copies are duplicates of images that are already in the training set, and augmentation is applied to training images only. Neither can bring an evaluation image into training. Images from outside the benchmark are added to training sets in two experiments only, both reported in Section~\ref{sec:external}: the 249 CPLID images removed from the benchmark, and the EDS images. In both cases the images pass the leakage gate first, and validation and test sets are unchanged. No other run of this paper trains on CPLID or EDS images.
+
+\subsection{Evaluation Metrics}
+\label{sec:metrics}
+Two key metrics are used to measure detection accuracy: Average Precision (AP) per class and mean Average Precision (mAP). These depend on Precision and Recall, defined in \eqref{eq:prec} and \eqref{eq:rec}, where TP, FP, and FN represent true positives, false positives, and false negatives for a given class, respectively:
+\begin{equation}
+\label{eq:prec}
+\text{Precision} = \frac{TP}{TP + FP},
+\end{equation}
+\begin{equation}
+\label{eq:rec}
+\text{Recall} = \frac{TP}{TP + FN}.
+\end{equation}
+A prediction counts as a true positive when its box overlaps a ground-truth box of the same class with Intersection over Union (IoU), defined in \eqref{eq:iou}, at or above a threshold:
+\begin{equation}
+\label{eq:iou}
+\text{IoU} = \frac{\mathit{area}(\text{ground truth} \cap \text{prediction})}{\mathit{area}(\text{ground truth} \cup \text{prediction})}.
+\end{equation}
+AP is the area under the precision--recall curve, and mAP averages AP over the $k{=}7$ classes:
+\begin{equation}
+\label{eq:ap}
+AP = \int_0^1 p(r)\,dr,
+\end{equation}
+\begin{equation}
+\label{eq:map}
+mAP = \frac{1}{k}\sum_{i=1}^{k} AP_i.
+\end{equation}
+For this study the IoU threshold is 0.5 (\map{}). Recall is reported at the F1-optimal confidence threshold. Because the rare \dd{} class has only about 29 test instances per split, the per-class AP of a single split is noisy, so all results are reported as the mean $\pm$ standard deviation over the five splits. Validation sets serve only for checkpoint selection, and test sets are used once per run. Unlike \cite{vazquez2024wildfire,vazquez2026wildfire}, validation accuracies are therefore not tabulated.
+
+Training time is reported as the wall-clock time of both training stages for split~0. To make the times comparable, every timed run is executed alone on the same Quadro RTX 6000 GPU, one run after another.
+
+On the edge device, inference speed and board power are measured as described in Section~\ref{sec:resolution-edge-deployment}. Following \cite{vazquez2026wildfire}, 25--30 FPS is treated as the real-time standard for drone footage, while a coverage analysis of line-following flight indicates 5--10 FPS suffices for still-image screening.
+
+% =====================================================================
+\section{Results}
+\label{sec:results}
+
+To evaluate the data-centric training methodology, the following experiments have been conducted:
+\begin{enumerate}
+\item Incremental evaluation of the training configurations at two input resolutions;
+\item Per-class analysis of the final configuration;
+\item Comparison of AABB and OBB models;
+\item Comparison of lightweight YOLO versions;
+\item Comparison with state-of-the-art detection models;
+\item Evaluation of lightweight backbone replacements.
+\end{enumerate}
+All experiments use the \bench{} (Section~\ref{sec:benchmark}) and were produced on the GPU server. Measurements on the edge computing device are reported in Section~\ref{sec:resolution-edge-deployment}. \authornote{cells marked ``\pend{}'' belong to training runs that were started on 2026-11-28 and are filled in as the runs finish.}
+
+\subsection{Incremental Configuration Results}
+\label{sec:ladder}
+Table~\ref{tab:ladderres} reports the results of YOLO11n for the six configurations of Table~\ref{tab:configs} at both input resolutions. Each row adds one technique to the configuration above it, so consecutive rows isolate the contribution of the added technique. From \cBase{} at 640\,px to \cFin{} at 1280\,px, \map{} rises from 66.8\% to 82.0\% ($+15.2$ points), \dd{} AP rises from 50.1\% to 79.8\% ($+29.7$ points), and \dd{} recall, the safety-critical metric, rises from 44.6\% to 72.0\%.
+
+\begin{table*}[t]
+\caption{Incremental configuration results on the \bench{} (YOLO11n, mean $\pm$ std over the 5 splits). Each row adds one technique to the row above it (Table~\ref{tab:configs}). Time = training time of both stages for split 0 on one dedicated GPU. Best per column in bold.}
+\label{tab:ladderres}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lcccccccc}
+\toprule
+ & \multicolumn{4}{c}{640\,px (standard)} & \multicolumn{4}{c}{1280\,px} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}
+Configuration & \map{} (\%) & DD AP (\%) & DD Recall (\%) & Time (h) & \map{} (\%) & DD AP (\%) & DD Recall (\%) & Time (h) \\
+\midrule
+\cBase{} & $66.8 \pm 4.3$ & $50.1 \pm 15.6$ & $44.6 \pm 12.2$ & \pend{} & \pend{} & \pend{} & \pend{} & \pend{} \\
+\cOS{} & \pend{} & \pend{} & \pend{} & \pend{} & $74.9 \pm 3.8$ & $61.7 \pm 15.6$ & $57.7 \pm 14.2$ & \pend{} \\
+\cOBB{} & \pend{} & \pend{} & \pend{} & \pend{} & $75.9 \pm 1.9$ & $67.2 \pm 9.5$ & $65.7 \pm 9.0$ & \pend{} \\
+\cR{} & $72.6 \pm 2.3$ & $63.5 \pm 9.5$ & $57.8 \pm 9.4$ & \pend{} & $79.3 \pm 2.3$ & $72.9 \pm 9.6$ & $67.1 \pm 10.0$ & \pend{} \\
+\cM{} & $75.7 \pm 1.6$ & $69.5 \pm 9.3$ & $61.7 \pm 14.0$ & \pend{} & $80.4 \pm 1.9$ & $76.0 \pm 10.4$ & $66.1 \pm 5.2$ & \pend{} \\
+\cFin{} (final) & $\mathbf{76.4 \pm 2.8}$ & $\mathbf{73.1 \pm 9.0}$ & $\mathbf{63.0 \pm 12.2}$ & \pend{} & $\mathbf{82.0 \pm 2.2}$ & $\mathbf{79.8 \pm 10.8}$ & $\mathbf{72.0 \pm 10.8}$ & \pend{} \\
+\bottomrule
+\multicolumn{9}{@{}l}{DD = \dd{}.}
+\end{tabular}
+\end{table*}
+
+These results provide four key takeaways. First, the training techniques and the input resolution contribute separately. At the standard 640\,px, the techniques raise \map{} from 66.8\% to 76.4\% ($+9.6$ points) and \dd{} AP from 50.1\% to 73.1\%. Training and testing at 1280\,px adds a further 4.7 to 6.7 \map{} points for the three strongest configurations, at the cost of inference speed (Section~\ref{sec:resolution-edge-deployment}). The rare-class bottleneck is therefore largely a problem of small objects and of few training samples, not a modeling problem. \authornote{the pending \cBase{}-1280, \cOS{}-640, and \cOBB{}-640 cells will separate the effect of resolution from that of oversampling and scale augmentation for the first two steps.}
+
+Second, rotation augmentation adds 3.4 \map{} points to \cOBB{} at 1280\,px. A comparison of rotation ranges puts the best range at $\pm15^\circ$ (79.3\%). Ranges of $\pm20^\circ$ to $\pm30^\circ$ are slightly lower (78.0--78.4\%), and $\pm45^\circ$ is clearly worse (75.8\%). \authornote{whether the same rotation helps a model trained with AABB labels is tested by a run in progress (\cOS{}-1280 with $\pm15^\circ$ rotation).}
+
+Third, the techniques do not combine freely. Added to \cR{} at 1280\,px, the CPLID training images (79.2\%), shear augmentation (78.8\%), and blur augmentation (79.0\%) all fail to improve \map{}. Mixup is the exception and adds 1.1 points (80.4\%). A comparison of mixup probabilities at 640\,px gives similar results for 0.15 and 0.25 (75.7\% and 75.9\%) and a lower result for 0.10 (73.9\%).
+
+Lastly, blur augmentation and mixup together allow a wider rotation range. With both active, $\pm30^\circ$ gives the best configuration (82.0\%), although $\pm30^\circ$ alone is not better than $\pm15^\circ$ (78.4\%) and blur alone is neutral. With mixup but without blur, $\pm30^\circ$ reaches 80.1\%. The final configuration is thus an interaction between techniques and not a sum of independent gains. Prior inspection work applies such augmentations only inside larger augmentation stacks (e.g., mixup in \cite{farooq2026teyolov8}). To the best of the authors' knowledge, this is the first work to isolate their individual contributions under cross-validation, and oriented bounding boxes remain rare in this application domain.
+
+\subsection{Per-Class Performance of the Final Configuration}
+\begin{table}[t]
+\caption{Per-class AP@0.5 and recall (\%, mean $\pm$ std over the 5 splits) of \cBase{} at 640\,px and \cFin{} at 1280\,px (YOLO11n).}
+\label{tab:perclass}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lcccc}
+\toprule
+ & \multicolumn{2}{c}{\cBase{} (640)} & \multicolumn{2}{c}{\cFin{} (1280)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Class & AP & Recall & AP & Recall \\
+\midrule
+\clsBN{} & $92.2 \pm 2.0$ & $88.3 \pm 3.3$ & $94.6 \pm 2.1$ & $92.2 \pm 3.5$ \\
+\clsBI{} & $57.4 \pm 6.8$ & $53.2 \pm 6.7$ & $77.2 \pm 7.5$ & $70.6 \pm 5.3$ \\
+\dd{} & $50.1 \pm 15.6$ & $44.6 \pm 12.2$ & $79.8 \pm 10.8$ & $72.0 \pm 10.8$ \\
+\clsFI{} & $59.6 \pm 6.3$ & $52.7 \pm 6.5$ & $74.5 \pm 6.1$ & $68.3 \pm 7.2$ \\
+\clsND{} & $66.2 \pm 4.2$ & $57.3 \pm 2.9$ & $78.8 \pm 3.1$ & $75.3 \pm 1.7$ \\
+\clsNI{} & $78.9 \pm 3.7$ & $76.6 \pm 1.6$ & $84.6 \pm 3.3$ & $83.1 \pm 1.8$ \\
+\clsSE{} & $63.2 \pm 6.0$ & $53.1 \pm 7.0$ & $84.5 \pm 5.5$ & $80.4 \pm 5.2$ \\
+\midrule
+Overall & $66.8 \pm 4.3$ & $60.9 \pm 3.5$ & $82.0 \pm 2.2$ & $77.4 \pm 3.4$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:perclass} compares \cBase{} at 640\,px with \cFin{} at 1280\,px class by class. Every class improves. The four defect classes, which are the classes an inspection must not miss, improve the most ($+15$ to $+30$ AP points). Error analysis of the baseline shows that defective components are rarely misclassified as their normal counterparts. Their dominant failure is a missed detection of a small defect, which is the failure that oversampling, scale augmentation, and a higher resolution address. Detect-then-classify architectures, proposed elsewhere to separate visually similar defective and normal components \cite{zhang2023padetr,souza2023hybridyolo}, therefore target a misclassification error that this benchmark mostly does not show. For context, damper defects are the worst or near-worst class in every multi-class study reviewed (63.6\% AP in \cite{zhang2024dsanet}, 40.0\% in \cite{su2024cessd}), and recent damper-condition detectors report results only on custom single-purpose datasets \cite{zhou2026carenet}. The 79.8\% obtained here with an unmodified architecture is at the favorable end of these results, although the datasets differ and a direct comparison is not possible.
+
+\subsection{Comparison of AABB and OBB Models}
+\label{sec:aabbobb}
+\begin{figure*}[t]
+\centering
+\subfloat[AABB model (\cOS{}-1280)]{\includegraphics[width=\textwidth]{figures/fig_qual_aabb.jpg}}\\[-1pt]
+\subfloat[OBB model (\cR{}-1280)]{\includegraphics[width=\textwidth]{figures/fig_qual_obb.jpg}}
+\caption{Predictions of (a) an AABB model and (b) an OBB model on five test scenarios (YOLO11n, 1280\,px). From left to right, columns 1--5. Each box is labeled with the predicted class and confidence.}
+\label{fig:qual}
+\end{figure*}
+
+Fig.~\ref{fig:qual} compares the predictions of an AABB model (\cOS{}-1280) and an OBB model (\cR{}-1280) on five test scenarios: a distribution pole with multiple defective dampers, a close-up broken-insulator string, a self-exploded insulator on a lattice tower, a hillside tower with mixed components, and a nest-bearing tower against vegetation. The following observations are noted. In column one, the OBB model finds additional defective dampers, including one labeled as \clsND{} by the AABB model. In column two, the AABB model detects nothing while the OBB model finds all four broken shells (confidence 0.44--0.67). Column three shows both models detecting the self-exploded insulator, with the rotated boxes fitting the elongated strings more tightly. In column four, the OBB model adds a birdnest missed by the AABB model. Lastly, in column five, the AABB model detects the same nest three times at low confidence (0.28--0.59) while the OBB model produces a single detection at 0.86.
+
+In Table~\ref{tab:ladderres}, replacing AABB with OBB labels at 1280\,px raises \map{} from 74.9\% to 75.9\% and \dd{} AP from 61.7\% to 67.2\%, and it halves the standard deviation of \map{} over the splits (3.8 to 1.9). Three points qualify this comparison. First, the two \map{} values are not identical measurements. For OBB models, the overlap of rotated boxes is measured with the probabilistic IoU of \cite{murrugarra2024probiou}, which the Ultralytics OBB models use for training and evaluation. Second, only about 10\% of the instances have polygon annotations (Section~\ref{sec:models}), so OBB labels differ from AABB labels mainly for \clsND{} and \clsNI{}. Third, the OBB checkpoints are pretrained on DOTA-v1 and the AABB checkpoints on COCO (Section~\ref{sec:learning}), so this step also changes the pretraining data. \authornote{a control in progress trains \cOBB{} and \cFin{} from the COCO checkpoint to separate the two effects.}
+
+\subsection{Comparison of Lightweight YOLO Versions}
+\label{sec:family}
+Table~\ref{tab:family} and Fig.~\ref{fig:ladderfig} apply the same configurations to YOLOv5n and YOLOv8n on the same splits. These results provide two key takeaways. First, the order of the configurations is the same for the models tested: every technique that helps YOLO11n also helps YOLOv8n, so the data-centric findings transfer between models. Second, YOLO11n leads at \cR{} and \cM{} (79.3\% and 80.4\%). YOLOv8n is higher at \cOBB{} (76.5\% vs.\ 75.9\%) and is within 0.6 points at \cM{} (79.8\%). The three models are within 1.2 points of each other at \cBase{}. \authornote{the YOLOv5n OBB configurations and the YOLOv8n final configuration are being trained (25 runs). Fig.~\ref{fig:ladderfig} still shows the earlier YOLOv5-OBB result from a community fork and will be regenerated from Table~\ref{tab:family} when the runs finish.}
+
+\begin{table*}[t]
+\caption{\map{} (\%, mean $\pm$ std over the 5 splits) of the three YOLO versions for the configurations of Table~\ref{tab:configs}, and training time of both stages for split 0 on one dedicated GPU.}
+\label{tab:family}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccccc}
+\toprule
+ & 640\,px & \multicolumn{5}{c}{1280\,px} & \multicolumn{2}{c}{Training time (h)} \\
+\cmidrule(lr){2-2}\cmidrule(lr){3-7}\cmidrule(lr){8-9}
+Model & \cBase{} & \cOS{} & \cOBB{} & \cR{} & \cM{} & \cFin{} & \cBase{}-640 & \cFin{}-1280 \\
+\midrule
+YOLOv5n & $65.7 \pm 3.1$ & $73.1 \pm 3.0$ & \pend{} & \pend{} & \pend{} & \pend{} & \pend{} & \pend{} \\
+YOLOv8n & $65.6 \pm 3.9$ & $72.3 \pm 4.2$ & $\mathbf{76.5 \pm 3.3}$ & $77.3 \pm 2.5$ & $79.8 \pm 2.6$ & \pend{} & \pend{} & \pend{} \\
+YOLO11n & $\mathbf{66.8 \pm 4.3}$ & $\mathbf{74.9 \pm 3.8}$ & $75.9 \pm 1.9$ & $\mathbf{79.3 \pm 2.3}$ & $\mathbf{80.4 \pm 1.9}$ & $82.0 \pm 2.2$ & \pend{} & \pend{} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_ladder_paper.pdf}
+\caption{Configuration results of the three YOLO versions (\map{}, mean $\pm$ std over the 5 splits). Hatched bar (*): earlier YOLOv5-OBB result from a community fork scored with the DOTA rotated protocol \cite{xia2018dota}, to be replaced.}
+\label{fig:ladderfig}
+\end{figure}
+
+\subsection{Comparison with State-of-the-Art Models}
+\label{sec:sota}
+Table~\ref{tab:sota} compares YOLO11n with the three SOTA detectors of Section~\ref{sec:models} on the five splits of the \bench{}. The SOTA detectors are trained with their default MMDetection configurations \cite{chen2019mmdetection} and predict axis-aligned boxes. They are therefore compared with the AABB configurations of YOLO11n first, including a configuration that adds mixup and blur augmentation to \cOS{} without rotation, and \cFin{} is listed for reference. \authornote{the 15 SOTA runs on the \bench{} are in progress. In the earlier version of this table, which used a different image pool, the results were $78.5 \pm 3.2$ (DINO-4scale), $74.7 \pm 2.3$ (RTMDet-Tiny), and $71.8 \pm 2.3$ (Dynamic R-CNN) \map{}. Those values are not comparable with the YOLO11n rows below and are not used. The text of this subsection will be completed with the new values.}
+
+\begin{table}[t]
+\caption{Comparison with state-of-the-art models on the five splits of the \bench{} (default MMDetection configurations, COCO-pretrained). Time = training time for split 0 on one dedicated GPU.}
+\label{tab:sota}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Params & Epochs & \map{} (\%) & DD AP (\%) & Time (h) \\
+\midrule
+DINO-4scale \cite{zhang2023dino} & 47 & 36 & \pend{} & \pend{} & \pend{} \\
+RTMDet-Tiny \cite{lyu2022rtmdet} & 4.8 & 150 & \pend{} & \pend{} & \pend{} \\
+Dynamic R-CNN \cite{zhang2020dynamicrcnn} & 41 & 75 & \pend{} & \pend{} & \pend{} \\
+\midrule
+\multicolumn{6}{@{}l}{YOLO11n, AABB models} \\
+\quad \cBase{}-640 & 2.6 & 250 & $66.8 \pm 4.3$ & $50.1 \pm 15.6$ & \pend{} \\
+\quad \cOS{}-1280 & 2.6 & 250 & $74.9 \pm 3.8$ & $61.7 \pm 15.6$ & \pend{} \\
+\quad \cOS{}-1280 + M, B & 2.6 & 250 & \pend{} & \pend{} & \pend{} \\
+\midrule
+\multicolumn{6}{@{}l}{YOLO11n, OBB model} \\
+\quad \cFin{}-1280 & 2.7 & 250 & $82.0 \pm 2.2$ & $79.8 \pm 10.8$ & \pend{} \\
+\bottomrule
+\multicolumn{6}{@{}l}{DD = \dd{}. Params in millions. YOLO11n: 150 + 100 epochs.}
+\end{tabular}
+\end{table}
+
+The epoch budgets of the four models differ because each model follows the schedule of its own framework. Fig.~\ref{fig:convergence} shows the validation \map{} of every model over its training epochs. Each model reaches a plateau within its budget. DINO-4scale and Dynamic R-CNN reach their best validation value well before the last epoch (epochs 14 and 16), and the mean validation \map{} of every model changes by less than one point over its last ten epochs. A longer schedule is therefore not expected to change the comparison. \authornote{Fig.~\ref{fig:convergence} is drawn from the training logs of the earlier image pool and will be regenerated from the runs in progress.}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_convergence.pdf}
+\caption{Validation \map{} over the training epochs of each model (line: mean over the 5 splits, band: range over the splits). The dashed line marks the start of stage two for YOLO11n.}
+\label{fig:convergence}
+\end{figure}
+
+Applying the same data-centric techniques to a SOTA detector is future work.
+
+\subsection{Lightweight Backbone Replacements}
+\label{sec:ablations}
+Table~\ref{tab:backboneres} reports the accuracy of the backbone replacements of Table~\ref{tab:backbones} under the \cR{} configuration. \authornote{in the runs reported in the previous draft, the pretrained checkpoint was loaded a second time at the start of stage two for every modified model. This overwrote the stage-one weights of the neck and head, and the validation \map{} restarted from zero. The losses reported there ($-7.6$ to $-15.5$ \map{} points) were mostly caused by this error and are withdrawn. Table~\ref{tab:backboneres} gives the stage-one checkpoints of all models, which are not affected. The stage-two reruns are in progress (95 runs).}
+
+\begin{table}[t]
+\caption{\map{} (\%, mean $\pm$ std over the 5 splits) of the backbone replacements under the \cR{} configuration after stage one (150 epochs) and after both stages.}
+\label{tab:backboneres}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{llcccc}
+\toprule
+ & & \multicolumn{2}{c}{1280\,px} & \multicolumn{2}{c}{640\,px} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Model & Backbone & Stage one & Both & Stage one & Both \\
+\midrule
+YOLO11n & Original & $\mathbf{78.1 \pm 2.6}$ & $79.3 \pm 2.3$ & $\mathbf{73.6 \pm 1.8}$ & $72.6 \pm 2.3$ \\
+ & GhostNet & $76.0 \pm 2.6$ & \pend{} & $67.1 \pm 3.8$ & \pend{} \\
+ & DWS & $75.2 \pm 2.2$ & \pend{} & $68.8 \pm 2.9$ & \pend{} \\
+ & FasterNet & $74.7 \pm 2.3$ & \pend{} & $70.4 \pm 1.3$ & \pend{} \\
+ & Original + P2 & --- & --- & $72.2 \pm 1.8$ & \pend{} \\
+\midrule
+YOLOv8n & Original & $76.7 \pm 1.5$ & $77.3 \pm 2.5$ & $72.5 \pm 2.2$ & $72.8 \pm 2.6$ \\
+ & GhostNet & $73.1 \pm 1.5$ & \pend{} & $65.3 \pm 2.6$ & \pend{} \\
+ & DWS & $75.6 \pm 2.1$ & \pend{} & $67.4 \pm 1.7$ & \pend{} \\
+ & FasterNet & $73.4 \pm 2.3$ & \pend{} & $67.7 \pm 1.0$ & \pend{} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+After stage one, every replacement is less accurate than the original backbone. At 1280\,px the loss is 2.1 to 3.4 \map{} points for YOLO11n and 1.1 to 3.6 points for YOLOv8n. At 640\,px the loss is larger: 3.2 to 6.5 points for YOLO11n and 4.8 to 7.2 points for YOLOv8n. The P2 variant loses 1.4 points at 640\,px. The replaced backbone is the part that causes the loss. The replacement layers do not exist in the pretrained checkpoint, so they are trained from random initialization, while the neck and head start from pretrained weights and the original model starts fully pretrained. \authornote{a control in progress trains the original YOLO11n with a randomly initialized backbone, to separate the effect of the missing pretraining from that of the lighter operators.}
+
+The replacements reduce the parameter count by up to 18\% and the floating-point operations by up to 21\% (Table~\ref{tab:backbones}). Parameter counts and floating-point operations are reported as descriptive quantities only, because they are poor predictors of deployed throughput. On the edge device, the two GhostNet variants run slower than their original models (Section~\ref{sec:resolution-edge-deployment}). The accuracy cost of the lighter backbones is thus not repaid in speed on this hardware, in contrast with the group's wildfire detection study, where a Ghost-modified backbone traded about 8 mAP points for a $4\times$ CPU speedup \cite{vazquez2026wildfire}. All speed claims in this paper therefore rest on on-device measurement.
+
+% =====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{External Training Data}
+\label{sec:external}
+The techniques of Section~\ref{sec:learning} use only the images of the \bench{}. The intuitive alternative for a rare class is to add images of that class from other datasets. This alternative is tested in the \emph{external-data experiment}, in which images of the \eds{} (EDS, Section~\ref{sec:benchmark}) are added to the training set of each split in three ways:
+\begin{itemize}
+\item \textbf{Direct mixing.} EDS images are added to the training set. Two amounts are tested: a random subset with as many \dd{} instances as the benchmark training set (ratio 1:1), and all EDS images (about 15:1).
+\item \textbf{Scale-matched mixing.} Only the 331 EDS images in which every defective damper covers at most 0.8\% of the image are added (about 4:1). These images match the object sizes of the benchmark.
+\item \textbf{Pretraining and fine-tuning.} Stage one is trained on the benchmark training set plus all EDS images, and stage two on the benchmark training set only.
+\end{itemize}
+All variants use the \cBase{} configuration at 640\,px, and validation and test sets are unchanged. Table~\ref{tab:external} reports the results. \authornote{the 20 runs of this table are in progress. In an earlier phase of this study, on the original ATLI split before the additional images were added, no variant improved \dd{} AP over the baseline ($64.1 \pm 3.6$\% over 11 seeds) for YOLOv5n, YOLOv8n, or YOLO11n, and scale-matched mixing lowered \dd{} recall to 51\%. The paragraph below states the conclusion of that phase and will be confirmed or revised with the new values.}
+
+\begin{table}[t]
+\caption{External-data experiment on the \bench{} (YOLO11n, \cBase{}, 640\,px, mean $\pm$ std over the 5 splits). Ratio = EDS to benchmark \dd{} instances in the training set.}
+\label{tab:external}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Training data & Ratio & \map{} (\%) & DD AP (\%) & DD Recall (\%) \\
+\midrule
+Benchmark only & --- & $66.8 \pm 4.3$ & $50.1 \pm 15.6$ & $44.6 \pm 12.2$ \\
++ EDS, direct mixing & 1:1 & \pend{} & \pend{} & \pend{} \\
++ EDS, scale-matched & 4:1 & \pend{} & \pend{} & \pend{} \\
++ EDS, direct mixing & 15:1 & \pend{} & \pend{} & \pend{} \\
++ EDS in stage one only & 15:1 & \pend{} & \pend{} & \pend{} \\
+\bottomrule
+\multicolumn{5}{@{}l}{DD = \dd{}.}
+\end{tabular}
+\end{table}
+
+The EDS labels can be learned: a model trained and tested within EDS reaches about 91\% \dd{} AP. The external images therefore do not fail because they are of poor quality. What differs is the definition of a ``defective'' damper used by their annotators and the conditions under which the images were captured. A model trained with them keeps its precision on the benchmark but detects fewer of the benchmark's defective dampers. A recent domain-generalization study reports the same loss of accuracy for damper-defect detectors on unseen domains \cite{yang2025oneforall}, and diffusion models have been proposed to synthesize defect samples instead of collecting them \cite{stefenon2026diffusion}. The group's wildfire detection result shows the opposite case: a curated source dataset that shares the label definitions of the target improved on COCO by 14.4 mAP points \cite{vazquez2024wildfire,vazquez2026wildfire}. Consistent label definitions matter more for transfer than similarity of the application domain.
+
+\subsection{Restoring the CPLID Images to Training}
+The 249 CPLID images removed from the benchmark (Section~\ref{sec:leakage}) are a curated source with the label definitions of ATLI. They are restored to the training set of each split, and to no other set, for three configurations at 1280\,px. The restoration leaves \cR{} unchanged (79.3\% to 79.2\%), raises \cM{} slightly (80.4\% to 81.1\%, with \dd{} recall $+8.8$ points), and does not improve \cFin{} (82.0\% to 81.3\%). Curated public data helps the weaker configurations and adds nothing to the strongest one, which is the same limit observed when combining augmentation techniques (Section~\ref{sec:ladder}). The practical guidance is to exhaust the data-centric techniques on the existing data before collecting external data, and never to add external data without a leakage gate.
+
+\subsection{Limitations}
+Four limitations apply to the results of this paper. First, the five test sets overlap, because the splits are drawn independently (Section~\ref{sec:benchmark}). The standard deviations in the tables therefore describe the variation between splits and are not independent estimates. Second, up to three test images per split have a near-duplicate in the training set (Section~\ref{sec:leakage}). Third, only about 10\% of the instances have polygon annotations, so the OBB labels of most instances are axis-aligned. Fourth, the OBB and AABB models start from checkpoints pretrained on different datasets (Section~\ref{sec:aabbobb}).
+
+% "Other rejected techniques" paragraph removed from the paper (2026-09-10) -- kept as a
+% comment for the record. The results it cites were obtained on earlier single splits.
+%\textbf{Other rejected techniques.} Freezing 10 backbone layers during fine-tuning costs $-5$ mAP and freezing 20 collapses training (44.8\%), confirming that full fine-tuning is required, in line with \cite{tsai2025atli}; extending stage one to 300 epochs overfits the rare class; test-time augmentation was worthless ($+0.2$ mAP). On the \bench{} at 640\,px, $6\times$ oversampling, doubling the classification-loss gain, multi-scale training, and extended mosaic-free epochs were flat or negative.
+
+% =====================================================================
+\section{Resolution Scaling and Edge Deployment}
+\label{sec:resolution-edge-deployment}
+ 
+\subsection{Evaluation protocol and scope}
+All models were evaluated on an NVIDIA Jetson Orin Nano Developer Kit in the
+15~W power mode. Inference used FP32 precision, batch size one, and a
+$640\times640$ network input. Before timing, the ten-image test set was
+letterboxed and transferred to the GPU. Each model received 20 warm-up
+iterations followed by 200 timed iterations, cycling uniformly through the
+ten images. CUDA synchronization was performed immediately before and after
+each forward pass. We report the arithmetic mean of the ten per-image mean
+latencies; throughput is computed as $1000/\bar{t}$, where $\bar{t}$ is in
+milliseconds. The timing boundary corresponds to the inference stage: image
+loading, resizing, normalization, and non-maximum suppression are excluded.
+The native model forward, including its detection-head decoding, is included.
+ 
+Board input power was sampled from the Jetson \texttt{VDD\_IN} sensor using
+\texttt{tegrastats} at 100~ms intervals during the timed inference window.
+The reported average and maximum are the arithmetic mean and largest sampled
+value, respectively; warm-up and input preparation are outside this window.
+Because \texttt{VDD\_IN} measures total board input, these values include
+system activity and should not be interpreted as isolated accelerator power.
+All runs used the same input resolution. Consequently, the present measurements
+support a controlled edge-deployment comparison at 640~pixels, but do not
+establish a resolution-scaling curve. Measurements at additional input sizes
+are required to quantify the accuracy--latency trade-off as resolution changes.
+ 
+\subsection{Throughput, reported accuracy, and power}
+Table~\ref{tab:edge-results} summarizes the measured inference-stage latency,
+throughput, reported best mAP, and board input power. The YOLOv5n and YOLOv8n
+checkpoints provide the highest measured throughput (44.38 and 44.22~FPS,
+respectively). YOLOv11n reports the largest mAP among the listed models
+(82.0\%) while sustaining 31.62~FPS. The two YOLOX variants have similar
+throughput (23.55 and 23.12~FPS), while YOLOX-Nano has the lowest measured
+average board input power (7.46~W). Among the MMDetection models, RTMDet-Tiny
+is substantially faster than Dynamic R-CNN and DINO-4scale under this
+measurement boundary.
+\authornote{the two Ghost rows of Table~\ref{tab:edge-results} use checkpoints from the faulty second training stage described in Section~\ref{sec:ablations}. Their mAP values, and the remarks on them below, will change after the reruns.}
+ 
+The mAP entries are the best values supplied for the respective checkpoints;
+they were not recomputed on a shared validation split for this comparison.
+The reported values therefore retain each model's original evaluation
+protocol (including the uncertainty reported for the MMDetection results) and
+should be treated as descriptive rather than as a strictly controlled
+cross-model accuracy ranking.
+ 
+Parameter counts are computed by summing the elements in the instantiated
+model's parameter tensors and are reported in millions. Buffers and optimizer
+state are excluded; this count does not depend on whether parameters were
+marked trainable during training.
+ 
+\begin{table*}[!htbp]
+\centering
+\caption{Inference-stage performance on the Jetson Orin Nano at 640$\times$640,
+FP32, batch size one. Power is sampled board input power from \texttt{VDD\_IN}.
+Best mAP values are reproduced from the supplied model results and were not
+re-evaluated on a common validation split.}
+\label{tab:edge-results}
+\small
+\setlength{\tabcolsep}{5.5pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Model & Params (M) & Best mAP (\%) & Time (ms) & FPS & Avg. P (W) & Max. P (W) \\
+\midrule
+YOLOv5n                         & 1.773  & 73.10        & 22.53  & 44.38 & 8.38  & 8.74 \\
+YOLOv8n                         & 3.012  & 79.80        & 22.61  & 44.22 & 9.62  & 10.06 \\
+YOLOv8+GhostNet                 & 1.720  & 48.90        & 32.40  & 30.86 & 7.83  & 8.03 \\
+YOLOv11n                        & 2.591  & 82.00        & 31.62  & 31.62 & 8.62  & 8.89 \\
+YOLOv11n+Ghost                   & 2.039  & 47.50        & 34.02  & 29.40 & 8.58  & 8.86 \\
+Dynamic R-CNN (R50-FPN)         & 41.379 & $71.8\pm2.3$ & 329.52 & 3.03  & 9.95  & 10.51 \\
+DINO-4scale (R50)               & 47.552 & $78.5\pm3.2$ & 520.58 & 1.92  & 9.54  & 10.15 \\
+RTMDet-Tiny                     & 4.875  & $74.7\pm2.3$ & 42.40  & 23.59 & 10.14 & 10.22 \\
+YOLOX-Tiny                      & 5.035  & 44.30        & 42.46  & 23.55 & 10.29 & 10.39 \\
+YOLOX-Nano                      & 0.898  & 37.00        & 43.25  & 23.12 & 7.46  & 7.53 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+ 
+Figure~\ref{fig:reported-map-fps} places the reported mAP values against
+measured throughput, while Fig.~\ref{fig:fps-power} shows the observed
+throughput--power operating points. The latter highlights that lower board
+power does not necessarily correspond to higher throughput: for example,
+YOLOX-Nano uses less average input power than YOLOX-Tiny, but the two models
+have nearly identical inference-stage throughput. These plots are descriptive
+of the supplied checkpoints and the fixed 640-pixel operating point; they do
+not imply a resolution-dependent trend.
+ 
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth,
+  height=6.2cm,
+  xlabel={Inference-stage throughput (FPS)},
+  ylabel={Best mAP as reported (\%)},
+  xmin=0, xmax=50,
+  ymin=30, ymax=90,
+  xtick={0,10,20,30,40,50},
+  ytick={30,40,50,60,70,80,90},
+  grid=major,
+  major grid style={gray!22},
+  tick label style={font=\footnotesize},
+  label style={font=\footnotesize},
+  legend style={font=\fontsize{6}{7}\selectfont, draw=none, fill=none, at={(0.5,1.02)}, anchor=south, legend columns=3},
+  clip=false,
+]
+\addplot+[only marks, mark=*, mark size=2.5pt, color=blue!65!black,
+  legend image post style={mark=*}]
+  coordinates {(44.38,73.10) (44.22,79.80) (30.86,48.90) (31.62,82.00)
+               (29.40,47.50)};
+\addlegendentry{YOLO family}
+\addplot+[only marks, mark=triangle*, mark size=2.7pt, color=orange!85!black]
+  coordinates {(3.03,71.8) (1.92,78.5) (23.59,74.7)};
+\addlegendentry{MMDetection}
+\addplot+[only marks, mark=square*, mark size=2.6pt, color=teal!70!black]
+  coordinates {(23.55,44.30) (23.12,37.00)};
+\addlegendentry{YOLOX}
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:44.38,73.10) {YOLOv5n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:44.22,79.80) {YOLOv8n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:30.86,48.90) {V8+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south] at (axis cs:31.62,82.00) {YOLOv11n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:29.40,47.50) {V11+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south west] at (axis cs:3.03,71.8) {Dynamic R-CNN};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south west] at (axis cs:1.92,78.5) {DINO};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south] at (axis cs:23.59,74.7) {RTMDet};
+\node[font=\fontsize{6}{7}\selectfont,anchor=east] at (axis cs:23.55,44.30) {YOLOX-Tiny};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:23.12,37.00) {YOLOX-Nano};
+\end{axis}
+\end{tikzpicture}
+\caption{Reported best mAP versus measured inference-stage throughput.}
+\label{fig:reported-map-fps}
+\end{figure}
+ 
+Figure~\ref{fig:reported-map-fps} plots the best reported mAP of each checkpoint against measured throughput. The YOLO nano models cluster at 30--44~FPS, with YOLOv11n and YOLOv8n highest on accuracy. Dynamic R-CNN and DINO-4scale reach 72--79\% mAP but run below 4~FPS, placing them at the far left of the plot. The mAP values come from different evaluation protocols, so vertical position is descriptive rather than a controlled ranking.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth,
+  height=6.2cm,
+  xlabel={Inference-stage throughput (FPS)},
+  ylabel={Average board input power, \texttt{VDD\_IN} (W)},
+  xmin=0, xmax=50,
+  ymin=6.5, ymax=11,
+  xtick={0,10,20,30,40,50},
+  ytick={7,8,9,10,11},
+  grid=major,
+  major grid style={gray!22},
+  tick label style={font=\footnotesize},
+  label style={font=\footnotesize},
+  legend style={font=\fontsize{6}{7}\selectfont, draw=none, fill=none, at={(0.5,1.02)}, anchor=south, legend columns=3},
+  clip=false,
+]
+\addplot+[only marks, mark=*, mark size=2.5pt, color=blue!65!black]
+  coordinates {(44.38,8.38) (44.22,9.62) (30.86,7.83) (31.62,8.62)
+               (29.40,8.58)};
+\addlegendentry{YOLO family}
+\addplot+[only marks, mark=triangle*, mark size=2.7pt, color=orange!85!black]
+  coordinates {(3.03,9.95) (1.92,9.54) (23.59,10.14)};
+\addlegendentry{MMDetection}
+\addplot+[only marks, mark=square*, mark size=2.6pt, color=teal!70!black]
+  coordinates {(23.55,10.29) (23.12,7.46)};
+\addlegendentry{YOLOX}
+\node[font=\fontsize{6}{7}\selectfont,anchor=north] at (axis cs:44.38,8.38) {YOLOv5n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:44.22,9.62) {YOLOv8n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:30.86,7.83) {V8+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=west] at (axis cs:31.62,8.62) {YOLOv11n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:29.40,8.58) {V11+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south west] at (axis cs:3.03,9.95) {Dynamic R-CNN};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:1.92,9.54) {DINO};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north] at (axis cs:23.59,10.14) {RTMDet};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:23.55,10.29) {YOLOX-Tiny};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:23.12,7.46) {YOLOX-Nano};
+\end{axis}
+\end{tikzpicture}
+\caption{Measured inference-stage throughput against average board input
+power.}
+\label{fig:fps-power}
+\end{figure}
+ 
+Figure~\ref{fig:fps-power} plots average board input power against throughput for each checkpoint. Lower power does not guarantee higher speed: YOLOX-Nano draws the least power (7.46~W) yet runs at 23.12~FPS, nearly the same as YOLOX-Tiny at 10.29~W. The YOLO nano models draw 7.8--9.6~W while running at 30--44~FPS. Dynamic R-CNN and DINO-4scale draw close to 10~W while running at under 4~FPS, which makes their energy cost per frame the highest of the set.
+ 
+ 
+Figure~\ref{fig:fps-line} shows mAP, measured throughput, and board power for the
+same ten checkpoints in one chart. The
+accuracy ranking is led by YOLOv11n (82.0\%) and YOLOv8n (79.8\%), while the
+highest measured throughput belongs to the nano YOLO models (about 44~FPS for
+YOLOv5n and YOLOv8n). The two-stage and transformer detectors are slowest,
+at 1.9--3.0~FPS for DINO-4scale and Dynamic R-CNN. These values inherit the limitations stated above: \texttt{VDD\_IN} includes total board activity, and
+the mAP values were not measured on a common split.
+
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar,
+  scale only axis,
+  width=0.66\columnwidth,
+  height=5.6cm,
+  symbolic x coords={YOLOv5n,YOLOv8n,YOLOv8+G,YOLOv11n,YOLOv11n+G,Dyn.\ R-CNN,DINO-4s,RTMDet-T,YOLOX-T,YOLOX-N},
+  xtick=data,
+  x tick label style={font=\fontsize{6}{7}\selectfont, rotate=45, anchor=east},
+  ylabel={Best mAP as reported (\%)},
+  ymin=0, ymax=100,
+  bar width=5pt,
+  tick label style={font=\footnotesize},
+  label style={font=\footnotesize},
+  grid=major,
+  major grid style={gray!22},
+  enlarge x limits=0.06,
+  area legend,
+  legend style={font=\fontsize{6}{7}\selectfont, draw=none, fill=none, at={(0.5,1.03)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=4pt}},
+]
+\addplot+[fill=gray!55, draw=none] coordinates {
+  (YOLOv5n,73.1) (YOLOv8n,79.8) (YOLOv8+G,48.9) (YOLOv11n,82.0) (YOLOv11n+G,47.5)
+  (Dyn.\ R-CNN,71.8) (DINO-4s,78.5) (RTMDet-T,74.7) (YOLOX-T,44.3) (YOLOX-N,37.0)};
+\addlegendentry{mAP (\%, left)}
+\addlegendimage{line legend, thick, color=blue!65!black, mark=*, mark size=1.5pt}
+\addlegendentry{FPS (right)}
+\addlegendimage{line legend, thick, dashed, color=red!70!black, mark=square*, mark size=1.5pt}
+\addlegendentry{Power (W)}
+\end{axis}
+\begin{axis}[
+  scale only axis,
+  width=0.66\columnwidth,
+  height=5.6cm,
+  symbolic x coords={YOLOv5n,YOLOv8n,YOLOv8+G,YOLOv11n,YOLOv11n+G,Dyn.\ R-CNN,DINO-4s,RTMDet-T,YOLOX-T,YOLOX-N},
+  xtick=\empty,
+  axis y line*=right,
+  axis x line=none,
+  ylabel={Inference-stage throughput (FPS)},
+  ylabel style={blue!65!black},
+  ymin=0, ymax=50,
+  ytick={0,10,20,30,40,50},
+  yticklabel style={text=blue!65!black},
+  tick label style={font=\footnotesize},
+  label style={font=\footnotesize},
+  enlarge x limits=0.06,
+]
+\addplot+[thick, color=blue!65!black, mark=*, mark size=1.5pt, mark options={fill=blue!65!black}] coordinates {
+  (YOLOv5n,44.38) (YOLOv8n,44.22) (YOLOv8+G,30.86) (YOLOv11n,31.62) (YOLOv11n+G,29.40)
+  (Dyn.\ R-CNN,3.03) (DINO-4s,1.92) (RTMDet-T,23.59) (YOLOX-T,23.55) (YOLOX-N,23.12)};
+\end{axis}
+\begin{axis}[
+  scale only axis,
+  width=0.66\columnwidth,
+  height=5.6cm,
+  symbolic x coords={YOLOv5n,YOLOv8n,YOLOv8+G,YOLOv11n,YOLOv11n+G,Dyn.\ R-CNN,DINO-4s,RTMDet-T,YOLOX-T,YOLOX-N},
+  xtick=\empty,
+  axis y line=none,
+  axis x line=none,
+  ymin=6, ymax=11,
+  ytick=\empty,
+  enlarge x limits=0.06,
+]
+\addplot+[thick, dashed, color=red!70!black, mark=square*, mark size=1.5pt, mark options={solid, fill=red!70!black},
+  nodes near coords, every node near coord/.append style={font=\fontsize{5.5}{6}\selectfont, text=red!70!black, anchor=north, yshift=-2pt, fill=white, fill opacity=0.75, text opacity=1, inner sep=0.6pt}]
+  coordinates {
+  (YOLOv5n,8.38) (YOLOv8n,9.62) (YOLOv8+G,7.83) (YOLOv11n,8.62) (YOLOv11n+G,8.58)
+  (Dyn.\ R-CNN,9.95) (DINO-4s,9.54) (RTMDet-T,10.14) (YOLOX-T,10.29) (YOLOX-N,7.46)};
+\end{axis}
+\end{tikzpicture}
+\caption{Best mAP as reported (gray bars, left axis), measured inference-stage
+throughput (solid blue line, right axis), and average board input power (dashed
+red line, values labeled on each point)}
+\label{fig:fps-line}
+\end{figure}
+ 
+Figure~\ref{fig:fps-line} combines mAP (gray bars, left axis), throughput (blue line, right axis), and average power (red labels) for each checkpoint. YOLOv5n gives 73.1\% mAP at 44.38~FPS and 8.38~W, the best combination of speed and power among the high-throughput models. YOLOv11n has the highest mAP (82.0\%) at a lower 31.62~FPS. Both Ghost variants lose roughly 30 mAP points and run slower than their parent models, so the lightweight backbone does not improve this platform.
+ 
+ 
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth,
+  height=6.2cm,
+  xmode=log,
+  log basis x=10,
+  xlabel={Parameters (M, log scale)},
+  ylabel={Peak board input power, \texttt{VDD\_IN} (W)},
+  xmin=0.5, xmax=100,
+  ymin=7, ymax=11,
+  ytick={7,8,9,10,11},
+  grid=major,
+  major grid style={gray!22},
+  tick label style={font=\footnotesize},
+  label style={font=\footnotesize},
+  legend style={font=\fontsize{6}{7}\selectfont, draw=none, fill=none, at={(0.5,1.02)}, anchor=south, legend columns=3},
+  clip=false,
+]
+\addplot+[only marks, mark=*, mark size=2.5pt, color=blue!65!black]
+  coordinates {(1.773,8.74) (3.012,10.06) (1.720,8.03) (2.591,8.89) (2.039,8.86)};
+\addlegendentry{YOLO family}
+\addplot+[only marks, mark=triangle*, mark size=2.7pt, color=orange!85!black]
+  coordinates {(41.379,10.51) (47.552,10.15) (4.875,10.22)};
+\addlegendentry{MMDetection}
+\addplot+[only marks, mark=square*, mark size=2.6pt, color=teal!70!black]
+  coordinates {(5.035,10.39) (0.898,7.53)};
+\addlegendentry{YOLOX}
+\node[font=\fontsize{6}{7}\selectfont,anchor=east] at (axis cs:1.773,8.74) {YOLOv5n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north east] at (axis cs:3.012,10.06) {YOLOv8n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north east] at (axis cs:1.720,8.03) {V8+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south west] at (axis cs:2.591,8.89) {YOLOv11n};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:2.039,8.86) {V11+G};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south] at (axis cs:41.379,10.51) {Dynamic R-CNN};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north] at (axis cs:47.552,10.15) {DINO};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north west] at (axis cs:4.875,10.22) {RTMDet};
+\node[font=\fontsize{6}{7}\selectfont,anchor=south east] at (axis cs:5.035,10.39) {YOLOX-Tiny};
+\node[font=\fontsize{6}{7}\selectfont,anchor=north] at (axis cs:0.898,7.53) {YOLOX-Nano};
+\end{axis}
+\end{tikzpicture}
+\caption{Parameter count against peak board input power (\texttt{VDD\_IN} maximum
+during the timed window).
+The horizontal axis is logarithmic.}
+\label{fig:params-power}
+\end{figure}
+ 
+Figure~\ref{fig:params-power} plots parameter count against peak board power. Model size spans more than 50-fold, from 0.9~M (YOLOX-Nano) to 47.6~M (DINO-4scale), yet peak power stays in a narrow 7.5--10.5~W band. Dynamic R-CNN has the highest peak power (10.51~W), while YOLOX-Nano has the lowest (7.53~W). Parameter count therefore predicts peak power only weakly on this platform, which is consistent with the throughput results above.
+
+\section{Conclusion}
+\label{sec:conclusion}
+\textit{[Placeholder --- suggested text, following the sample paper's convention.]} The key findings of this work are as follows:
+\begin{enumerate}
+\item A set of data-centric training techniques ($3\times$ defect oversampling, scale and rotation augmentation, OBB labels, mixup, and blur augmentation) raises YOLO11n from 66.8\% to 76.4\% \map{} at the standard 640\,px input and to 82.0\% at 1280\,px on the \bench{}, and raises \dd{} AP by nearly 30 points, with no new labels, no external data, and no architecture change.
+\item The order of the training configurations is the same for YOLOv8n and YOLO11n, with YOLO11n leading at the strongest configurations. \authornote{the YOLOv5n OBB results and the comparison with the SOTA detectors on the \bench{} will be added here.}
+\item Evaluation hygiene is a first-class problem on small benchmarks. Three public datasets duplicate into ATLI, and the \dd{} AP of a single split varies by more than 20 points between splits. Means over repeated splits behind a leakage gate are the minimum reporting standard.
+\item The techniques do not combine freely. The CPLID training images, shear, and blur each fail to improve the \cR{} configuration, but mixup does, and blur with mixup allows a wider rotation range. The final configuration is an interaction between techniques.
+\item Curated training images with the label definitions of the benchmark help the weaker configurations and add nothing to the strongest one. \authornote{the result of the external-data experiment on the \bench{} will be added here.}
+\item On a Jetson Orin Nano at 15\,W, the YOLO nano models run at 30--44 FPS at 640\,px (Section~\ref{sec:resolution-edge-deployment}), at or above the 25--30 FPS real-time standard for drone footage. \authornote{the conclusion on lightweight backbones will be added after the stage-two reruns.}
+\end{enumerate}
+Looking ahead, this research can be extended by applying the data-centric techniques to a SOTA detector under a matched budget, evaluating newer YOLO versions, enlarging the defective-damper evaluation pool, and validating the deployed model on in-flight video.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs,refs_extra,refs_new,refs_sota,refs_rev}
+
+\end{document}

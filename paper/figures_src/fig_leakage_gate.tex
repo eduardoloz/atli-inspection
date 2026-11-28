@@ -1,0 +1,47 @@
+% Leakage-gate diagram (after_revisions.tex, Fig. "gate"). Build:
+%   pdflatex fig_leakage_gate.tex && cp fig_leakage_gate.pdf ../draft_sections_2_3/figures/
+\documentclass[tikz,border=2pt]{standalone}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,calc}
+\usepackage{times}
+\begin{document}
+\begin{tikzpicture}[x=1mm,y=1mm,
+  font=\scriptsize,
+  box/.style={draw, rounded corners=1.2pt, align=center, inner sep=2.5pt, minimum height=8mm, line width=0.45pt},
+  proc/.style={box, fill=gray!8, text width=17mm},
+  data/.style={box, fill=blue!8, text width=18mm},
+  dec/.style={diamond, draw, aspect=2.4, align=center, inner sep=0.5pt, text width=13mm, fill=yellow!15, line width=0.45pt},
+  rej/.style={box, fill=red!12, text width=38mm},
+  acc/.style={box, fill=green!12, text width=38mm},
+  note/.style={box, dashed, fill=white, text width=38mm},
+  arr/.style={-{Latex[length=1.8mm]}, line width=0.45pt},
+  lbl/.style={font=\scriptsize, inner sep=1pt}
+]
+% ---------- Row A: candidate hashing ----------
+\node[data] (cand) at (0,0)  {Candidate image\\(to be added\\to training)};
+\node[proc] (gray) at (23,0) {Grayscale,\\resize $32{\times}32$};
+\node[proc] (dct)  at (46,0) {2-D DCT, keep\\low-freq.\ $8{\times}8$};
+\node[proc] (hash) at (69,0) {Median threshold\\$\rightarrow$ 64-bit pHash};
+\draw[arr] (cand) -- (gray);  \draw[arr] (gray) -- (dct);  \draw[arr] (dct) -- (hash);
+% ---------- Row B: benchmark index ----------
+\node[data] (bench) at (0,-15)  {Benchmark\\images\\(all splits)};
+\node[proc] (bhash) at (23,-15) {Same hashing,\\computed once};
+\node[proc] (index) at (46,-15) {Hash index\\(64 bits/image)};
+\draw[arr] (bench) -- (bhash); \draw[arr] (bhash) -- (index);
+% ---------- Compare ----------
+\node[proc, text width=19mm] (ham) at (69,-15) {$d$ = minimum\\Hamming distance\\to the index};
+\draw[arr] (hash) -- (ham);
+\draw[arr] (index) -- (ham);
+% ---------- Decision ----------
+\node[dec] (q) at (69,-30) {$d \le 8$ bits?};
+\draw[arr] (ham) -- (q);
+\node[rej] (rej) at (31,-30) {\textbf{Reject} as a duplicate\\(pair checked visually)};
+\draw[arr] (q) -- node[above, lbl] {yes} (rej);
+\node[proc, text width=19mm] (fn) at (69,-47) {Filename check\\(renamed copies)};
+\draw[arr] (q) -- node[right, lbl] {no} (fn);
+\node[acc] (acc) at (31,-47) {\textbf{Accept} $\rightarrow$ training split only\\(validation and test are never modified)};
+\draw[arr] (fn) -- (acc);
+% ---------- Not caught ----------
+\node[note] (grp) at (31,-63) {Not caught: same scene, other viewpoint\\($d>8$) $\rightarrow$ group-aware splitting};
+\draw[arr, dashed] (acc) -- (grp);
+\end{tikzpicture}
+\end{document}

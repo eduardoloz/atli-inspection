@@ -1,0 +1,371 @@
+% refs_rev.bib — references added for the revision (oriented detection,
+% split/validation methodology, YOLO-variant table).
+% VERIFICATION PASS 2026-11-28: every entry below was checked against a
+% primary source — Crossref publisher-deposited metadata (api.crossref.org),
+% the arXiv API (export.arxiv.org), the NeurIPS proceedings site, Springer's
+% citation export, DataCite, or the official Ultralytics docs / repository.
+% Per-entry evidence and gaps: refs_rev_audit.md.
+% No key below collides with refs.bib / refs_extra.bib / refs_new.bib /
+% refs_sota.bib (checked 2026-11-28).
+
+% ---------------------------------------------------------------------------
+% A1-A2. Oriented object detection (general)
+% ---------------------------------------------------------------------------
+
+% Verified vs Crossref 2026-11-28: 5 authors, pages 3500-3509, year, DOI correct.
+@inproceedings{xie2021orientedrcnn,
+  author    = {Xie, Xingxing and Cheng, Gong and Wang, Jiabao and Yao, Xiwen and Han, Junwei},
+  title     = {Oriented {R-CNN} for Object Detection},
+  booktitle = {Proc. IEEE/CVF Int. Conf. Computer Vision (ICCV)},
+  pages     = {3500--3509},
+  year      = {2021},
+  doi       = {10.1109/ICCV48922.2021.00350}
+}
+
+% Verified vs Crossref 2026-11-28: 5 authors, pages 2844-2853, year, DOI correct.
+% NOTE: the arXiv preprint (1812.00155) carries a different title ("...for
+% Detecting Oriented Objects in Aerial Images"); this is the CVPR title.
+@inproceedings{ding2019roitransformer,
+  author    = {Ding, Jian and Xue, Nan and Long, Yang and Xia, Gui-Song and Lu, Qikai},
+  title     = {Learning {RoI} Transformer for Oriented Object Detection in Aerial Images},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {2844--2853},
+  year      = {2019},
+  doi       = {10.1109/CVPR.2019.00296}
+}
+
+% ---------------------------------------------------------------------------
+% A3. ProbIoU (the rotated-box similarity used by the Ultralytics OBB head)
+% ---------------------------------------------------------------------------
+
+% Verified vs the arXiv API + the v1 PDF 2026-11-28: title, 4 authors, 2021.
+% NOTE 1: the arXiv listing metadata spells the third author "Kristen"; the
+% PDF itself (and the journal version below) spells it "Kirsten" - used here.
+% NOTE 2: this preprint has a peer-reviewed journal version under a DIFFERENT
+% title and author-name form (murrugarra2024probiou, below). Ultralytics'
+% source code cites this arXiv v1 URL.
+@misc{llerena2021probiou,
+  author       = {Llerena, Jeffri M. and Zeni, Luis Felipe and Kirsten, Lucas N. and Jung, Claudio},
+  title        = {{Gaussian} Bounding Boxes and Probabilistic Intersection-over-Union for Object Detection},
+  howpublished = {arXiv preprint arXiv:2106.06072},
+  year         = {2021}
+}
+
+% Verified vs Crossref 2026-11-28: 4 authors, vol 33, pages 671-681, 2024, DOI
+% correct. This is the journal version of arXiv:2106.06072 (the arXiv record's
+% own journal-ref/DOI fields point here). Recommended for an IEEE venue; cite
+% together with or instead of llerena2021probiou.
+@article{murrugarra2024probiou,
+  author  = {Murrugarra-Llerena, Jeffri and Kirsten, Lucas N. and Zeni, Luis Felipe and Jung, Claudio R.},
+  title   = {Probabilistic Intersection-Over-Union for Training and Evaluation of Oriented Object Detectors},
+  journal = {IEEE Transactions on Image Processing},
+  volume  = {33},
+  pages   = {671--681},
+  year    = {2024},
+  doi     = {10.1109/TIP.2023.3348697}
+}
+
+% ---------------------------------------------------------------------------
+% A4. Oriented boxes applied to insulator / power-line inspection (precedent)
+% ---------------------------------------------------------------------------
+
+% Verified vs Crossref 2026-11-28: 5 authors, vol 22(24), art. 9773, 2022, DOI
+% correct. Oriented-box use confirmed in the open-access full text (PMC9784150):
+% YOLOv5 + oriented bounding box [x,y,w,h,theta] + angle-regression loss
+% ("RAPC-YOLO"), self-built aerial insulator dataset.
+@article{zhao2022tiltinginsulator,
+  author  = {Zhao, Jianli and Liu, Liangshuai and Chen, Ze and Ji, Yanpeng and Feng, Haiyan},
+  title   = {A New Orientation Detection Method for Tilting Insulators Incorporating Angle Regression and Priori Constraints},
+  journal = {Sensors},
+  volume  = {22},
+  number  = {24},
+  pages   = {9773},
+  year    = {2022},
+  doi     = {10.3390/s22249773}
+}
+
+% Verified vs Crossref 2026-11-28: 6 authors, vol 8(7), art. 294, 2024, DOI
+% correct. Oriented-box use confirmed in the publisher-deposited abstract:
+% lightweight oriented detector with a rotated detection head for insulators
+% in drone imagery, deployed on edge devices with TensorRT (41.89 FPS).
+@article{qu2024orientedinsulator,
+  author  = {Qu, Fengrui and Lin, Yu and Tian, Lianfang and Du, Qiliang and Wu, Huangyuan and Liao, Wenzhi},
+  title   = {Lightweight Oriented Detector for Insulators in Drone Aerial Images},
+  journal = {Drones},
+  volume  = {8},
+  number  = {7},
+  pages   = {294},
+  year    = {2024},
+  doi     = {10.3390/drones8070294}
+}
+
+% OPTIONAL third precedent (IEEE venue). Verified vs Crossref 2026-11-28:
+% 8 authors, vol 18(8), pages 5242-5252, print issue Aug. 2022, DOI correct
+% (the DOI string carries 2021 = online-first year). Oriented-box use confirmed
+% from the abstract (OpenAlex copy; IEEE page is paywalled): oriented Faster
+% R-CNN for insulators. CAVEAT: handheld INFRARED imagery, not UAV RGB.
+@article{zheng2022orientedinsulator,
+  author  = {Zheng, Hanbo and Liu, Yang and Sun, Yonghui and Li, Jinheng and Shi, Zhen and Zhang, Chaohai and Lai, Chun Sing and Lai, Loi Lei},
+  title   = {Arbitrary-Oriented Detection of Insulators in Thermal Imagery via Rotation Region Network},
+  journal = {IEEE Transactions on Industrial Informatics},
+  volume  = {18},
+  number  = {8},
+  pages   = {5242--5252},
+  year    = {2022},
+  doi     = {10.1109/TII.2021.3123107}
+}
+
+% ---------------------------------------------------------------------------
+% A5-A7. Splitting / validation methodology
+% ---------------------------------------------------------------------------
+
+% Verified vs Crossref + Springer citation export 2026-11-28: 3 authors, pages
+% 145-158, 2011, DOI correct; volume is "ECML PKDD 2011, Proceedings, Part III"
+% (Springer LNCS). As-published title capitalisation is "Multi-label".
+% LNCS volume number deliberately omitted (not returned by any source queried).
+@inproceedings{sechidis2011stratification,
+  author    = {Sechidis, Konstantinos and Tsoumakas, Grigorios and Vlahavas, Ioannis},
+  title     = {On the Stratification of Multi-Label Data},
+  booktitle = {Proc. European Conf. Machine Learning and Knowledge Discovery in Databases (ECML PKDD), Part III},
+  pages     = {145--158},
+  year      = {2011},
+  doi       = {10.1007/978-3-642-23808-6_10}
+}
+
+% Verified vs Crossref 2026-11-28: 2 authors, vol 79, no. 387, pages 575-583,
+% Sept. 1984, DOI correct. Content note: the attribution of Monte Carlo CV to
+% this paper was confirmed via arlot2010survey (below), not from the paper's
+% own full text (paywalled).
+@article{picard1984crossvalidation,
+  author  = {Picard, Richard R. and Cook, R. Dennis},
+  title   = {Cross-Validation of Regression Models},
+  journal = {Journal of the American Statistical Association},
+  volume  = {79},
+  number  = {387},
+  pages   = {575--583},
+  year    = {1984},
+  doi     = {10.1080/01621459.1984.10478083}
+}
+
+% Verified vs Crossref 2026-11-28: 2 authors, vol 56, no. 1, pages 1-11,
+% Apr. 2001, DOI correct. Abstract/full text not retrievable (publisher 403);
+% scope is model-dimension selection for chemometric calibration.
+@article{xu2001mccv,
+  author  = {Xu, Qing-Song and Liang, Yi-Zeng},
+  title   = {{Monte Carlo} Cross Validation},
+  journal = {Chemometrics and Intelligent Laboratory Systems},
+  volume  = {56},
+  number  = {1},
+  pages   = {1--11},
+  year    = {2001},
+  doi     = {10.1016/S0169-7439(00)00122-2}
+}
+
+% OPTIONAL definitional source. Verified vs Crossref + arXiv (0907.4728)
+% 2026-11-28: 2 authors, vol 4, pages 40-79, 2010, DOI correct. Full text read
+% (arXiv v1 copy): Sec. 4.3.2 "Partial data splitting" defines "Monte-Carlo CV
+% (MCCV, Picard and Cook, 1984)" as B independent random subsets of fixed
+% training size, and "repeated learning-testing (RLT)" as the same scheme with
+% B distinct splits. Open access.
+@article{arlot2010survey,
+  author  = {Arlot, Sylvain and Celisse, Alain},
+  title   = {A Survey of Cross-Validation Procedures for Model Selection},
+  journal = {Statistics Surveys},
+  volume  = {4},
+  pages   = {40--79},
+  year    = {2010},
+  doi     = {10.1214/09-SS054}
+}
+
+% Verified vs Crossref 2026-11-28: 14 authors, vol 40, no. 8, pages 913-929,
+% print issue Aug. 2017 (online Mar. 2017), DOI correct.
+@article{roberts2017blockcv,
+  author  = {Roberts, David R. and Bahn, Volker and Ciuti, Simone and Boyce, Mark S. and Elith, Jane and Guillera-Arroita, Gurutzeta and Hauenstein, Severin and Lahoz-Monfort, Jos{\'e} J. and Schr{\"o}der, Boris and Thuiller, Wilfried and Warton, David I. and Wintle, Brendan A. and Hartig, Florian and Dormann, Carsten F.},
+  title   = {Cross-Validation Strategies for Data with Temporal, Spatial, Hierarchical, or Phylogenetic Structure},
+  journal = {Ecography},
+  volume  = {40},
+  number  = {8},
+  pages   = {913--929},
+  year    = {2017},
+  doi     = {10.1111/ecog.02881}
+}
+
+% ---------------------------------------------------------------------------
+% A8. YOLO versions (for the YOLO-variant table)
+% ---------------------------------------------------------------------------
+
+% Verified vs the arXiv API 2026-11-28: title, all 18 authors, Sept. 2022
+% ("technical report"; no peer-reviewed version). NOTE: this paper's YOLOv6-N
+% is the v2.0-era model (35.9 AP, 4.3 M, 11.1 G). The YOLOv6-N numbers quoted by
+% Ultralytics docs / the Meituan README (37.5 AP, 4.7 M, 11.4 G) belong to
+% li2023yolov6v3 below - cite that one next to those numbers.
+@misc{li2022yolov6,
+  author       = {Li, Chuyi and Li, Lulu and Jiang, Hongliang and Weng, Kaiheng and Geng, Yifei and Li, Liang and Ke, Zaidan and Li, Qingyuan and Cheng, Meng and Nie, Weiqiang and Li, Yiduo and Zhang, Bo and Liang, Yufei and Zhou, Linyuan and Xu, Xiaoming and Chu, Xiangxiang and Wei, Xiaoming and Wei, Xiaolin},
+  title        = {{YOLOv6}: A Single-Stage Object Detection Framework for Industrial Applications},
+  howpublished = {arXiv preprint arXiv:2209.02976},
+  year         = {2022}
+}
+
+% Verified vs the arXiv API 2026-11-28: title, all 9 authors, Jan. 2023 ("Tech
+% Report"). This is the reference the Ultralytics YOLOv6 docs page cites.
+@misc{li2023yolov6v3,
+  author       = {Li, Chuyi and Li, Lulu and Geng, Yifei and Jiang, Hongliang and Cheng, Meng and Zhang, Bo and Ke, Zaidan and Xu, Xiaoming and Chu, Xiangxiang},
+  title        = {{YOLOv6} v3.0: A Full-Scale Reloading},
+  howpublished = {arXiv preprint arXiv:2301.05586},
+  year         = {2023}
+}
+
+% Verified vs Crossref 2026-11-28: 3 authors, pages 7464-7475, 2023, DOI correct.
+@inproceedings{wang2023yolov7,
+  author    = {Wang, Chien-Yao and Bochkovskiy, Alexey and Liao, Hong-Yuan Mark},
+  title     = {{YOLOv7}: Trainable Bag-of-Freebies Sets New State-of-the-Art for Real-Time Object Detectors},
+  booktitle = {Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {7464--7475},
+  year      = {2023},
+  doi       = {10.1109/CVPR52729.2023.00721}
+}
+
+% Verified vs Crossref + Springer citation export 2026-11-28: 3 authors, pages
+% 1-21, DOI correct; volume is "Computer Vision - ECCV 2024, Proceedings,
+% Part XXXI" (Springer LNCS), first online 26 Oct. 2024. Year convention:
+% 2024 = conference/online year (Springer's print volume is dated 2025).
+@inproceedings{wang2024yolov9,
+  author    = {Wang, Chien-Yao and Yeh, I-Hau and Liao, Hong-Yuan Mark},
+  title     = {{YOLOv9}: Learning What You Want to Learn Using Programmable Gradient Information},
+  booktitle = {Proc. European Conf. Computer Vision (ECCV)},
+  pages     = {1--21},
+  year      = {2024},
+  doi       = {10.1007/978-3-031-72751-1_1}
+}
+
+% Verified vs Crossref + the NeurIPS proceedings BibTeX 2026-11-28: 7 authors,
+% vol 37, pages 107984-108011, 2024, DOI correct (both sources agree).
+@inproceedings{wang2024yolov10,
+  author    = {Wang, Ao and Chen, Hui and Liu, Lihao and Chen, Kai and Lin, Zijia and Han, Jungong and Ding, Guiguang},
+  title     = {{YOLOv10}: Real-Time End-to-End Object Detection},
+  booktitle = {Proc. Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {37},
+  pages     = {107984--108011},
+  year      = {2024},
+  doi       = {10.52202/079017-3429}
+}
+
+% Verified vs Crossref + the NeurIPS proceedings site 2026-11-28: 3 authors,
+% NeurIPS 2025 (vol 38, Main Conference), DOI correct.
+% PAGES DELIBERATELY OMITTED - two official sources disagree:
+%   NeurIPS proceedings-site BibTeX (also what Ultralytics docs copy): 78433--78457
+%   Crossref record + Curran DOI landing page (print pagination):      87151--87175
+% Pick one consistently with wang2024yolov10 if the venue requires pages.
+@inproceedings{tian2025yolov12,
+  author    = {Tian, Yunjie and Ye, Qixiang and Doermann, David},
+  title     = {{YOLOv12}: Attention-Centric Real-Time Object Detectors},
+  booktitle = {Proc. Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {38},
+  year      = {2025},
+  doi       = {10.52202/085713-2627}
+}
+
+% Verified vs the arXiv API + DataCite 2026-11-28: title, all 6 authors,
+% submitted 2 June 2026 (v1, 31 pages). This is the citation the Ultralytics
+% YOLO26 docs page and the repository CITATION.cff (preferred-citation) give.
+% Preprint only - no peer-reviewed version found.
+@misc{jocher2026yolo26,
+  author       = {Jocher, Glenn and Qiu, Jing and Liu, Mengyu and Lyu, Shuai and Akyon, Fatih Cagatay and Kalfaoglu, Muhammet Esat},
+  title        = {Ultralytics {YOLO26}: Unified Real-Time End-to-End Vision Models},
+  howpublished = {arXiv preprint arXiv:2606.03748},
+  year         = {2026}
+}
+
+% ---------------------------------------------------------------------------
+% OPTIONAL per-model Ultralytics software citations (see audit, item 8).
+% The existing jocher2023ultralytics entry matches the repository CITATION.cff
+% (title "Ultralytics YOLO", Jocher/Qiu/Chaurasia, v8.0.0, released 2023-01-10)
+% and is the right citation for YOLOv8 and for the framework. Ultralytics has
+% no paper for YOLOv5 or YOLO11; its docs give these software citations.
+% ---------------------------------------------------------------------------
+
+% As recommended on docs.ultralytics.com/models/yolov5 (checked 2026-11-28).
+% DOI verified vs DataCite: resolves to the Zenodo software record
+% "ultralytics/yolov5: v7.0" (the record itself is dated 2022 and lists many
+% contributors; author/year below follow Ultralytics' recommended citation).
+@misc{jocher2020yolov5,
+  author       = {Jocher, Glenn},
+  title        = {Ultralytics {YOLOv5}},
+  howpublished = {\url{https://github.com/ultralytics/yolov5}},
+  year         = {2020},
+  note         = {Version 7.0},
+  doi          = {10.5281/zenodo.3908559}
+}
+
+% As recommended on docs.ultralytics.com/models/yolo11 (checked 2026-11-28);
+% the docs state that a DOI is still pending.
+@misc{jocher2024yolo11,
+  author       = {Jocher, Glenn and Qiu, Jing},
+  title        = {Ultralytics {YOLO11}},
+  howpublished = {\url{https://github.com/ultralytics/ultralytics}},
+  year         = {2024},
+  note         = {Version 11.0.0}
+}
+
+% ---------------------------------------------------------------------------
+% Leakage-gate references (verified 2026-10-23; evidence in citation_audit.md).
+% babu2026leakage: bibliographic fields verified on the publisher record; the
+% hash threshold it uses was not checked in the PDF, so the paper cites it only
+% for the method (perceptual hashing + deep embeddings), with no numbers.
+% ---------------------------------------------------------------------------
+
+@mastersthesis{zauner2010phash,
+  author = {Zauner, Christoph},
+  title  = {Implementation and Benchmarking of Perceptual Image Hash Functions},
+  school = {Upper Austria University of Applied Sciences, Hagenberg Campus},
+  year   = {2010},
+  note   = {\url{https://phash.org/docs/pubs/thesis_zauner.pdf}}
+}
+
+@misc{buchner2013imagehash,
+  author       = {Buchner, Johannes},
+  title        = {{ImageHash}: A {Python} Perceptual Image Hashing Module},
+  howpublished = {\url{https://github.com/JohannesBuchner/imagehash}},
+  year         = {2013},
+  note         = {v4.3.2, BSD-2-Clause; accessed Jun. 2026}
+}
+
+@article{barz2020traintest,
+  author  = {Barz, Bj{\"o}rn and Denzler, Joachim},
+  title   = {Do We Train on Test Data? {Purging} {CIFAR} of Near-Duplicates},
+  journal = {Journal of Imaging},
+  year    = {2020},
+  volume  = {6},
+  number  = {6},
+  pages   = {41},
+  doi     = {10.3390/jimaging6060041}
+}
+
+@article{kapoor2023leakage,
+  author  = {Kapoor, Sayash and Narayanan, Arvind},
+  title   = {Leakage and the Reproducibility Crisis in Machine-Learning-Based Science},
+  journal = {Patterns},
+  year    = {2023},
+  volume  = {4},
+  number  = {9},
+  pages   = {100804},
+  doi     = {10.1016/j.patter.2023.100804}
+}
+
+@inproceedings{babu2026leakage,
+  author    = {Babu, Md Abu Ahammed and Staron, Miroslaw and B{\'a}lint, Andr{\'a}s and Durisic, Darko and Pandey, Sushant Kumar},
+  title     = {Evaluating Train-Test Data Leakage in Automotive Image Datasets},
+  booktitle = {Proc. IEEE Intelligent Vehicles Symposium (IV)},
+  year      = {2026},
+  pages     = {201--207},
+  doi       = {10.1109/IV66570.2026.11623865}
+}
+
+@inproceedings{lee2022dedup,
+  author    = {Lee, Katherine and Ippolito, Daphne and Nystrom, Andrew and Zhang, Chiyuan and Eck, Douglas and Callison-Burch, Chris and Carlini, Nicholas},
+  title     = {Deduplicating Training Data Makes Language Models Better},
+  booktitle = {Proc. 60th Annual Meeting of the Association for Computational Linguistics (ACL)},
+  year      = {2022},
+  pages     = {8424--8445},
+  doi       = {10.18653/v1/2022.acl-long.577}
+}
