@@ -30,6 +30,7 @@ job queue_time 22 TIME_v11_osobb1280_f0     "EXTRA='$OS' $R TIME_v11_osobb1280_f
 job queue_time 23 TIME_v11_osrobb1280_f0    "EXTRA='$R15' $R TIME_v11_osrobb1280_f0 obb yolo11n-obb.pt $OBB/fold0/osall.yaml 1280"
 job queue_time 24 TIME_v11_osrmobb1280_f0   "EXTRA='$M15' $R TIME_v11_osrmobb1280_f0 obb yolo11n-obb.pt $OBB/fold0/osall.yaml 1280"
 job queue_time 25 TIME_v11_final1280_f0     "BLUR=1 EXTRA='$FIN' $R TIME_v11_final1280_f0 obb yolo11n-obb.pt $OBB/fold0/osall.yaml 1280"
+job queue_time 26 REV_aabbmixblur_1280_v11_f0 "BLUR=1 EXTRA='scale=0.9 mixup=0.15' $R REV_aabbmixblur_1280_v11_f0 detect yolo11n.pt $DET/fold0/osall.yaml 1280"
 # other YOLO versions: baseline and final configuration
 job queue_time 30 TIME_v8_base640_f0        "$R TIME_v8_base640_f0 detect yolov8n.pt $DET/fold0/base.yaml 640"
 job queue_time 31 REV_v8final_1280_f0       "BLUR=1 EXTRA='$FIN' $R REV_v8final_1280_f0 obb yolov8n-obb.pt $OBB/fold0/osall.yaml 1280"
@@ -71,7 +72,7 @@ C11="S1EXTRA='pretrained=$W/yolo11n.pt'"
 for k in 0 1 2 3 4; do job queue 60$k REV_cocoinit_osobb_1280_v11_f$k "EXTRA='$OS' $C11 $R REV_cocoinit_osobb_1280_v11_f$k obb yolo11n-obb.yaml $OBB/fold$k/osall.yaml 1280"; done
 for k in 0 1 2 3 4; do job queue 61$k REV_cocoinit_final_1280_v11_f$k "BLUR=1 EXTRA='$FIN' $C11 $R REV_cocoinit_final_1280_v11_f$k obb yolo11n-obb.yaml $OBB/fold$k/osall.yaml 1280"; done
 # (I) strongest AABB configuration (no rotation: it hurts AABB), for a like-for-like SOTA comparison
-for k in 0 1 2 3 4; do job queue 70$k REV_aabbmixblur_1280_v11_f$k "BLUR=1 EXTRA='scale=0.9 mixup=0.15' $R REV_aabbmixblur_1280_v11_f$k detect yolo11n.pt $DET/fold$k/osall.yaml 1280"; done
+for k in 1 2 3 4; do job queue 70$k REV_aabbmixblur_1280_v11_f$k "BLUR=1 EXTRA='scale=0.9 mixup=0.15' $R REV_aabbmixblur_1280_v11_f$k detect yolo11n.pt $DET/fold$k/osall.yaml 1280"; done
 # (G) backbone-initialisation control: stock YOLO11n-OBB, neck/head pretrained, backbone random
 for k in 0 1 2 3 4; do job queue 71$k REV_bbfresh_deg15_v11_f$k "EXTRA='$R15' $R REV_bbfresh_deg15_v11_f$k obb $REV/models/yolo11n-obb_bbfresh.pt $OBB/fold$k/osall.yaml 1280"; done
 # (F2) remaining graft stage-2 reruns

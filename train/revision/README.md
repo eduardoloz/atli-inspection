@@ -17,6 +17,7 @@ Stage-1 weights of older runs are read from `~/atli/runs/` (read-only).
 | `build_ext_rev.py` | external-data datasets; re-runs the leakage gate of the external damper images against all 974 benchmark images (0 rejected) |
 | `eval_s1_grafts.sh` | scores the stage-1 checkpoints of the backbone-graft / P2 runs |
 | `collect_rev.py` | aggregates everything -> `rev_results.json` + printed summary |
+| `latex_cells.py` | turns `rev_results.json` into ready-to-paste rows for the pending tables of `after_revisions.tex` (prints `\pend{}` until a condition has all five splits) |
 | `yolov5n-obb.yaml` | YOLOv5nu backbone/neck + Ultralytics OBB head |
 
 ## Why the graft runs are being repeated
